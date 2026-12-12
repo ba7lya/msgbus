@@ -275,12 +275,11 @@ a single `nightly` issue rather than notifying nobody.
 cmake/            the package config template
 include/          the public API: the headers an application includes
 src/              the implementation, compiled into the static library -- the bus, dispatcher, executor,
-                  router, trie, matcher, the two matchers, route, pattern
+                  router, trie, matcher, the two matchers, route
 tests/ut/         unit tests
 tests/consumer/   a downstream program built against the installed package in CI
 benchmark/        google benchmark suite
 examples/         buildable examples
-uml/              the class diagram, as PlantUML source
 thirdparty/       the vcpkg submodule
 LICENSE           MIT, in full
 ```

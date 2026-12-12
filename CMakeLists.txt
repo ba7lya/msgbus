@@ -13,7 +13,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # --- build options ---
 option(${PROJECT_NAME}_BUILD_BENCHMARK "Build benchmarks"    OFF)
 option(${PROJECT_NAME}_BUILD_EXAMPLE   "Build examples"      OFF)
-option(${PROJECT_NAME}_BUILD_DOC       "Build Documentation" OFF)
 option(${PROJECT_NAME}_BUILD_TEST      "Build Test"          OFF)
 option(${PROJECT_NAME}_BUILD_WERROR    "Treat compiler warnings as errors" OFF)
 
@@ -75,9 +74,6 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
-
-# --- modules ---
-add_subdirectory(thirdparty)
 
 # --- target ---
 # A static library, not an interface target: the bus's implementation lives in `src/`, so a consumer

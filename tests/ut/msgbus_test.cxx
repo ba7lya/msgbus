@@ -33,7 +33,6 @@
 #include "error.hxx"
 #include "executor.hxx"
 #include "msgbus.hxx"
-#include "pattern.hxx"
 #include "prefix_matcher.hxx"
 #include "subscription.hxx"
 #include "topic.hxx"
@@ -237,7 +236,8 @@ public:
     /// @note The bus issues the id and the router stores it, so the value returned here is the same
     /// one `resolve` reports for this registration and the one `unsubscribe` takes.
     subscription_id add(
-        msgbus& bus, pattern pattern, handler callback, dispatch_options options = {}, error_handler on_error = {}
+        msgbus& bus, std::string_view pattern, handler callback, dispatch_options options = {},
+        error_handler on_error = {}
     ) {
         auto registered = bus.subscribe(pattern, std::move(callback), options, std::move(on_error));
         EXPECT_TRUE(registered.has_value()) << "on " << pattern;
