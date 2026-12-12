@@ -160,9 +160,34 @@ None of them has a virtual function either, so a component may **inherit** one o
 choice is about which API the component's own type exposes, not about what works. `examples/pubsub.cxx`
 runs both shapes side by side, and the receivers must agree on what they heard.
 
+## Install
+
+`cmake --install` writes the eleven headers under `include/ba7lya/msgbus/`, the archive under `lib/`, and a
+package config under `lib/cmake/ba7lya.msgbus/`. A consumer then links `ba7lya::msgbus`:
+
+```console
+$ cmake --install build/linux-gcc-x64 --config Release --prefix /opt/msgbus
+```
+
+```cmake
+find_package(ba7lya.msgbus 0.1 CONFIG REQUIRED)
+target_link_libraries(my-app PRIVATE ba7lya::msgbus)
+```
+
+```cpp
+#include <ba7lya/msgbus/adapter.hxx>   // installed layout
+#include <ba7lya/msgbus/msgbus.hxx>
+```
+
+The installed target carries `cxx_std_23`, the include root, spdlog and the platform thread library, so
+nothing else has to be found by hand. Building from this tree instead keeps the flat spelling
+(`#include "msgbus.hxx"`), because the build interface names `include/` itself. `tests/consumer/` is exactly
+that downstream program, and CI builds and runs it against an install tree on every run.
+
 ## Tests, examples and benchmarks
 
-All three are optional and each sits behind its own CMake option:
+All three are optional and each sits behind its own CMake option. First-party targets compile with
+`/W4` or `-Wall -Wextra`; `-Dba7lya.msgbus_BUILD_WERROR=ON` turns those warnings into errors:
 
 ```console
 $ cmake --preset linux-gcc-x64 \
@@ -224,7 +249,8 @@ precompiled. Thread sanitizer runs with the dependencies uninstrumented — the 
 
 - `win-msvc`, `linux-gcc`, `linux-clang` — Windows 2022 and 2026, GCC 14/15/16, Clang 21/22/23, each in
   Debug and Release, each also instrumented (address on Windows, address/thread/undefined on Linux),
-  with configure, build, CTest, and a smoke run of the benchmark and one example.
+  with configure, build, CTest, and a smoke run of the benchmark and one example. The plain GCC Debug
+  entry also installs the package into a prefix, builds `tests/consumer/` against it, and runs it.
 - `clang-format` and `clang-tidy` — lint over `include src tests examples benchmark`, pinned to LLVM 23.
 
 Dependencies come from vcpkg, pinned by `VCPKG_COMMIT`; the vcpkg submodule is never checked out, since
@@ -241,10 +267,12 @@ a single `nightly` issue rather than notifying nobody.
 ## Layout
 
 ```
+cmake/            the package config template
 include/          the public API: the headers an application includes
 src/              the implementation, compiled into the static library -- the bus, dispatcher, executor,
                   router, trie, matcher, the two matchers, route, pattern
 tests/ut/         unit tests
+tests/consumer/   a downstream program built against the installed package in CI
 benchmark/        google benchmark suite
 examples/         buildable examples
 uml/              the class diagram, as PlantUML source

@@ -10,6 +10,7 @@ file(GLOB MSGBUS_BENCHMARK_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR
 add_executable(msgbus_benchmark ${MSGBUS_BENCHMARK_SOURCES})
 target_include_directories(msgbus_benchmark PRIVATE "${CMAKE_SOURCE_DIR}/src")
 
+target_compile_options(msgbus_benchmark PRIVATE ${MSGBUS_WARNING_FLAGS})
 target_link_libraries(msgbus_benchmark PRIVATE ba7lya::msgbus benchmark::benchmark
     $<$<BOOL:${ba7lya.msgbus_SANITIZER}>:ba7lya.msgbus_sanitizer>)
 set_target_properties(msgbus_benchmark PROPERTIES FOLDER "benchmark")

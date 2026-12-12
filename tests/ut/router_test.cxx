@@ -93,7 +93,7 @@ private:
 /// @brief Swallows a `[[nodiscard]]` result a case does not assert on.
 /// @details `static_cast<void>` would do, but clang-tidy still reads the discarded call as a
 /// `bugprone-unused-return-value`; a named sink states the intent and settles the check.
-void sink(const auto&... unused) { static_cast<void>(sizeof...(unused)); }
+void sink(const auto&... unused) { ((void)unused, ...); }
 
 ///
 /// @brief What a case arms: every handle it registered on a router, held until the holder dies.
@@ -467,7 +467,6 @@ TEST(router_test, a_throwing_handler_with_no_error_handler_is_returned_to_the_ca
     EXPECT_EQ(sibling.count(), 0u) << "the sibling subscribes to another topic";
     try {
         std::rethrow_exception(failure);
-        ADD_FAILURE() << "expected the failure to be rethrowable";
     }
     catch (const std::runtime_error& error) {
         EXPECT_STREQ(error.what(), "boom");

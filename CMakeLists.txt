@@ -4,13 +4,18 @@
 cmake_minimum_required(VERSION 3.21)
 
 # --- project ---
-project(ba7lya.msgbus LANGUAGES CXX)
+project(ba7lya.msgbus VERSION 0.1.0 LANGUAGES CXX)
+
+# The library and its consumers agree on C++23; extensions are off so GCC and Clang compile with
+# `-std=c++23` rather than the `gnu++23` dialect that would quietly accept GNU-only constructs.
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # --- build options ---
 option(${PROJECT_NAME}_BUILD_BENCHMARK "Build benchmarks"    OFF)
 option(${PROJECT_NAME}_BUILD_EXAMPLE   "Build examples"      OFF)
 option(${PROJECT_NAME}_BUILD_DOC       "Build Documentation" OFF)
 option(${PROJECT_NAME}_BUILD_TEST      "Build Test"          OFF)
+option(${PROJECT_NAME}_BUILD_WERROR    "Treat compiler warnings as errors" OFF)
 
 # --- log switch ---
 # `include/logger.hxx` reads this one macro, and ON is the default: a trace that is absent because
@@ -30,10 +35,14 @@ set_property(CACHE ${PROJECT_NAME}_SANITIZER PROPERTY STRINGS "" address thread 
 
 # --- includes ---
 include(CTest)
+include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 include(GoogleTest)
 
 # --- dependencies ---
+# `std::jthread` needs the platform's thread library on every consumer of the installed package, so
+# `Threads::Threads` is part of the public link interface and the exported config finds it again.
+find_package(Threads REQUIRED)
 if(${PROJECT_NAME}_BUILD_BENCHMARK)
     find_package(benchmark CONFIG REQUIRED)
 endif()
@@ -77,14 +86,53 @@ add_subdirectory(thirdparty)
 # internals directly.
 file(GLOB MSGBUS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cxx")
 
+# The headers an application may include, installed under `<author>/<package>/` so several packages of
+# one author can share a prefix. The flat headers keep including one another by bare filename: a
+# quoted include searches the including file's directory first, and after the install that directory
+# is this one.
+set(MSGBUS_PUBLIC_HEADERS
+    ${PROJECT_SOURCE_DIR}/include/adapter.hxx
+    ${PROJECT_SOURCE_DIR}/include/common.hxx
+    ${PROJECT_SOURCE_DIR}/include/error.hxx
+    ${PROJECT_SOURCE_DIR}/include/handler.hxx
+    ${PROJECT_SOURCE_DIR}/include/logger.hxx
+    ${PROJECT_SOURCE_DIR}/include/message.hxx
+    ${PROJECT_SOURCE_DIR}/include/msgbus.hxx
+    ${PROJECT_SOURCE_DIR}/include/publisher.hxx
+    ${PROJECT_SOURCE_DIR}/include/subscriber.hxx
+    ${PROJECT_SOURCE_DIR}/include/subscription.hxx
+    ${PROJECT_SOURCE_DIR}/include/topic.hxx)
+
 add_library(${PROJECT_NAME} STATIC ${MSGBUS_SOURCES})
 add_library(ba7lya::msgbus ALIAS ${PROJECT_NAME})
+set_target_properties(${PROJECT_NAME} PROPERTIES EXPORT_NAME msgbus)
 target_include_directories(${PROJECT_NAME}
-    PUBLIC ${PROJECT_SOURCE_DIR}/include/
+    PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${PROJECT_SOURCE_DIR}/src/)
-target_link_libraries(${PROJECT_NAME} PUBLIC spdlog::spdlog)
+target_link_libraries(${PROJECT_NAME} PUBLIC spdlog::spdlog Threads::Threads)
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+
+# --- warnings ---
+# A variable rather than an INTERFACE target: a static library's private link dependencies travel in its
+# exported link interface, so a build-only warning target would leave a dangling `$<LINK_ONLY:>` in the
+# installed package. `/W4` and `-Wall -Wextra` are the baseline; `BUILD_WERROR` turns them into failures.
+set(MSGBUS_WARNING_FLAGS)
+if(MSVC)
+    list(APPEND MSGBUS_WARNING_FLAGS /W4)
+else()
+    list(APPEND MSGBUS_WARNING_FLAGS -Wall -Wextra)
+endif()
+if(${PROJECT_NAME}_BUILD_WERROR)
+    if(MSVC)
+        list(APPEND MSGBUS_WARNING_FLAGS /WX)
+    else()
+        list(APPEND MSGBUS_WARNING_FLAGS -Werror)
+    endif()
+endif()
+target_compile_options(${PROJECT_NAME} PRIVATE ${MSGBUS_WARNING_FLAGS})
 # `/EHsc` is not optional here. `executor` runs its handlers on a `std::jthread` worker where a
 # user handler may throw, and `drain`/`flush` deliberately throw `std::invalid_argument` when
 # called from that same worker -- so the library's own contract is "a C++ exception crosses a
@@ -97,11 +145,15 @@ target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>"
 # The log switch travels as a public compile definition, unlike the sanitizer flags below:
 # `logger.hxx` is a public header, so which build of it a translation unit sees is part of the
 # library's interface, and every consumer has to agree with the one the library was configured for.
-# It is passed as `0`/`1` rather than only-when-on, so the header's own fallback never decides: a
-# consumer that defines the macro for itself overrides the build, and one that does not gets the
-# switch answered the same way `option()` was.
+# The value is resolved here, to `1` or `0`, so the installed package carries a constant rather than a
+# generator expression the consumer's CMake would have to evaluate.
+if(${PROJECT_NAME}_BUILD_LOG)
+    set(MSGBUS_LOG_ENABLED 1)
+else()
+    set(MSGBUS_LOG_ENABLED 0)
+endif()
 target_compile_definitions(${PROJECT_NAME} PUBLIC
-    "BA7LYA_MSGBUS_LOG_ENABLED=$<BOOL:${${PROJECT_NAME}_BUILD_LOG}>")
+    "BA7LYA_MSGBUS_LOG_ENABLED=${MSGBUS_LOG_ENABLED}")
 
 # --- sanitizer flags ---
 # A dedicated INTERFACE target, linked PRIVATEly by ${PROJECT_NAME} and by every executable: the sanitizer
@@ -140,10 +192,38 @@ if(${PROJECT_NAME}_SANITIZER)
         "$<$<COMPILE_LANGUAGE:CXX>:$<$<CXX_COMPILER_ID:GNU>:-U_FORTIFY_SOURCE>>")
 
     # The library compiles objects of its own, so it is instrumented like the executables that link it.
-    # PRIVATE keeps the flags out of a consumer's compile line; what a consumer needs is the runtime at
-    # link time, which a static library's private dependency carries as LINK_ONLY anyway.
-    target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_sanitizer)
+    # PRIVATE keeps the flags out of a consumer's compile line; `BUILD_INTERFACE` keeps this
+    # build-only target out of the installed export, which would otherwise name a target it cannot
+    # export.
+    target_link_libraries(${PROJECT_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_NAME}_sanitizer>)
 endif()
+
+# --- install ---
+# The package is consumable with `find_package(ba7lya.msgbus CONFIG REQUIRED)` and links as
+# `ba7lya::msgbus`. The headers are installed into the namespace-shaped directory while the target's
+# install interface names the include root, so a consumer writes
+# `#include <ba7lya/msgbus/msgbus.hxx>` and the library's own headers keep resolving by bare filename.
+install(FILES ${MSGBUS_PUBLIC_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ba7lya/msgbus)
+install(TARGETS ${PROJECT_NAME} EXPORT ba7lya.msgbusTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(EXPORT ba7lya.msgbusTargets
+    NAMESPACE ba7lya::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ba7lya.msgbus)
+configure_package_config_file(
+    ${PROJECT_SOURCE_DIR}/cmake/ba7lya.msgbusConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/ba7lya.msgbusConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ba7lya.msgbus)
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/ba7lya.msgbusConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/ba7lya.msgbusConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/ba7lya.msgbusConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ba7lya.msgbus)
+install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/README.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 # --- benchmark ---
 if(${PROJECT_NAME}_BUILD_BENCHMARK)

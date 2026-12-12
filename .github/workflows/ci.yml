@@ -232,6 +232,23 @@ jobs:
         if: matrix.san == ''
         run: ./build/linux-gcc-x64/bin/${{ matrix.config }}/msgbus_example_basic_matching
 
+      # The installed package, not the build tree: a consumer that knows only `find_package` and the
+      # public headers. A header that stopped being installed, a package config that stopped finding
+      # a dependency, or an install interface that stopped naming the include root fails here.
+      - name: install and consume the package
+        if: matrix.san == '' && matrix.config == 'Debug'
+        run: |
+          set -euo pipefail
+          prefix="${RUNNER_TEMP}/msgbus-prefix"
+          consumer="${RUNNER_TEMP}/msgbus-consumer"
+          cmake --install build/linux-gcc-x64 --config Debug --prefix "${prefix}"
+          cmake -S tests/consumer -B "${consumer}" \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER=g++-${{ matrix.version }} \
+            -DCMAKE_PREFIX_PATH="${prefix};${PWD}/build/linux-gcc-x64/vcpkg_installed/x64-linux"
+          cmake --build "${consumer}"
+          "${consumer}/msgbus_consumer"
+
       - name: upload test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

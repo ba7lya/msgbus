@@ -38,7 +38,7 @@ static_assert(!std::is_copy_assignable_v<executor>);
 static_assert(!std::is_move_assignable_v<executor>);
 
 /// @brief Swallows a `[[nodiscard]]` result a case does not assert on.
-void sink(const auto&... unused) { static_cast<void>(sizeof...(unused)); }
+void sink(const auto&... unused) { ((void)unused, ...); }
 
 ///
 /// @brief A rendezvous a work item holds on until the test lets it go, and which tells the test when
@@ -596,7 +596,6 @@ TEST(executor_test, an_exception_escaping_an_item_goes_to_the_sink) {
     ASSERT_NE(captured, nullptr);
     try {
         std::rethrow_exception(captured);
-        ADD_FAILURE() << "the sink should have received a rethrowable exception";
     }
     catch (const std::runtime_error& error) {
         EXPECT_STREQ(error.what(), "boom");

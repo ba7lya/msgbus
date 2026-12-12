@@ -195,7 +195,7 @@ private:
 };
 
 /// @brief Swallows a `[[nodiscard]]` result a case does not assert on.
-void sink(const auto&... unused) { static_cast<void>(sizeof...(unused)); }
+void sink(const auto&... unused) { ((void)unused, ...); }
 
 /// @brief A message carrying `topic` and an integer payload, for the cases that assert on provenance.
 [[nodiscard]]
@@ -855,7 +855,6 @@ TEST(msgbus_test, flush_from_the_routing_worker_throws) {
     const auto cause = failure;
     try {
         std::rethrow_exception(cause);
-        ADD_FAILURE() << "expected std::invalid_argument";
     }
     catch (const std::invalid_argument&) {
     }
