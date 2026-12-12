@@ -28,7 +28,7 @@ permissions:
 
 env:
   # the commit vcpkg.json's builtin-baseline pins
-  VCPKG_COMMIT: e456309491fd875487bf02b8a0dca76c1b1b00cc
+  VCPKG_COMMIT: 20ceb8adbf0504d4b0d5e4058a32f9d4fc896391
   VCPKG_DISABLE_METRICS: 1
   # run-vcpkg only fills VCPKG_BINARY_SOURCES in when undefined, and its default names the x-gha
   # backend this vcpkg dropped, so every install warns; "default" archives into the directory
@@ -394,6 +394,23 @@ jobs:
           packages: clang-format-${{ env.LLVM_VERSION }}
           # the formatter is the only binary here, so skip the update-alternatives step
           make-default: false
+
+      # The manifest pins every port version and the workflow pins the vcpkg clone. A baseline bump that
+      # updates one without the other resolves ports against a commit the clone may not be at; the pair is
+      # what `thirdparty/update_vcpkg.ps1` writes together.
+      - name: VCPKG_COMMIT matches the manifest baseline
+        run: |
+          set -euo pipefail
+          baseline=$(grep -oE '"builtin-baseline"[[:space:]]*:[[:space:]]*"[0-9a-f]{40}"' vcpkg.json | grep -oE '[0-9a-f]{40}')
+          pin=$(grep -oE '^[[:space:]]*VCPKG_COMMIT:[[:space:]]*[0-9a-f]{40}' .github/workflows/ci.yml | grep -oE '[0-9a-f]{40}')
+          if [ -z "${baseline}" ] || [ -z "${pin}" ]; then
+            echo "::error::could not read builtin-baseline from vcpkg.json or VCPKG_COMMIT from ci.yml"
+            exit 1
+          fi
+          if [ "${baseline}" != "${pin}" ]; then
+            echo "::error::VCPKG_COMMIT (${pin}) does not match vcpkg.json's builtin-baseline (${baseline}); run thirdparty/update_vcpkg.ps1 and commit both"
+            exit 1
+          fi
 
       - name: clang-format --dry-run --Werror
         run: |

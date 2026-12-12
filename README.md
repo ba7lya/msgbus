@@ -261,7 +261,9 @@ precompiled. Thread sanitizer runs with the dependencies uninstrumented — the 
 - `clang-format` and `clang-tidy` — lint over `include src tests examples benchmark`, pinned to LLVM 23.
 
 Dependencies come from vcpkg, pinned by `VCPKG_COMMIT`; the vcpkg submodule is never checked out, since
-`vcpkg.json`'s `builtin-baseline` already pins every port version.
+`vcpkg.json`'s `builtin-baseline` already pins every port version. The two must name the same commit, and
+regular CI fails if they do not: run `thirdparty/update_vcpkg.ps1` to move both -- it pulls the submodule,
+re-resolves the baseline, and rewrites the pin in `ci.yml`.
 
 `.github/workflows/nightly.yml` covers the axis a push-triggered run cannot: it takes vcpkg's current
 default branch rather than `VCPKG_COMMIT`, and sets `VCPKG_BINARY_SOURCES: clear` so every port is
