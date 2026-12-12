@@ -296,6 +296,23 @@ headers under `include/`, links `ba7lya.msgbus`, and never sees a component. The
 implementation is `msgbus::impl`, held behind a pointer and defined only under `src/` — so a header change
 under `src/` is a library rebuild, not an application rebuild.
 
+## Conventions
+
+The rules the code and the workflow hold each other to; `CMakePresets.json` and `.github/workflows/ci.yml`
+are their executable form.
+
+- `include/` is the public API: flat headers that include one another by bare filename, and each has to
+  compile alone. A new public header also goes into `MSGBUS_PUBLIC_HEADERS` in `CMakeLists.txt`, or the
+  install and the CI header check miss it.
+- `src/` is the implementation: it may include `include/`, never the reverse, and nothing under `src/` is
+  installed. The components compose over `msgbus&` rather than inheriting from it, and the core does not
+  depend on spdlog — `logger.hxx` is the one header that needs `ba7lya::msgbus_trace`.
+- Tests are deterministic: no sleeps, no fixed ports, no wall-clock waits. `tests/ut/` may include `src/`;
+  `tests/integration/` uses the public API only.
+- Commit subjects read `[type] summary` (`feat` / `fix` / `refactor` / `perf` / `docs` / `test` / `build` /
+  `chore` / `style`). Sources are formatted with the pinned LLVM clang-format, use LF endings and carry an
+  SPDX MIT header.
+
 ## License
 
 MIT — see [LICENSE](LICENSE) for the full text. Every source file carries an
