@@ -13,11 +13,18 @@
 
 #include <span>
 #include <string_view>
+#include <unordered_set>
 
 #include "error.hxx"
 #include "subscription.hxx"
 
 namespace ba7lya::msgbus {
+
+/// @brief The id set a trie node holds. A set rather than a list, so a subscriber registered under two
+/// patterns that both match one topic is still reached once.
+/// @note Internal: the only users are the two matchers and the trie they index, so it lives beside them
+/// rather than in the public `subscription.hxx`. A caller works with a `subscription` handle or an id.
+using subscription_set = std::unordered_set<subscription_id>;
 
 ///
 /// @brief What a pattern index has to provide: register an id under a pattern, drop it again, and
