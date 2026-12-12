@@ -70,10 +70,12 @@ jobs:
             vsversion: "2022"
             toolset: "14.44"
             base: win-msvc-2022-x64
+          # the toolset tracks the minor the runner image ships: it moves with the image, and a bump is
+          # what this line needs when `vswhere -products * -property displayName` shows a newer one
           - version: 2026
             os: windows-2025-vs2026
             vsversion: "2026"
-            toolset: "14.51"
+            toolset: "14.52"
             base: win-msvc-2026-x64
           - config: Debug
             config_name: dbg
