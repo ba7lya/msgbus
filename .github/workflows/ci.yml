@@ -64,18 +64,18 @@ jobs:
           # vs 2019 is absent: std::expected needs MSVC 17.12+, so the v142 toolset cannot compile
           # this tree in C++23 mode
           #
-          # vsversion selects the vs instance, toolset the compiler inside it
+          # vsversion selects the vs instance, toolset the compiler inside it. Only 2022 names one; the
+          # 2026 entry takes the instance default, for the reason under it.
           - version: 2022
             os: windows-2022
             vsversion: "2022"
             toolset: "14.44"
             base: win-msvc-2022-x64
-          # the toolset tracks the minor the runner image ships: it moves with the image, and a bump is
-          # what this line needs when `vswhere -products * -property displayName` shows a newer one
+          # 2026 leaves the toolset unset on purpose: the instance's default *is* the compiler the
+          # image ships, and naming a minor here broke the moment the image moved from 14.51 to 14.52.
           - version: 2026
             os: windows-2025-vs2026
             vsversion: "2026"
-            toolset: "14.52"
             base: win-msvc-2026-x64
           - config: Debug
             config_name: dbg

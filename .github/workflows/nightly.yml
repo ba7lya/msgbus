@@ -46,13 +46,13 @@ jobs:
           submodules: false
           persist-credentials: false
 
-      # the toolset ci.yml names, selected by putting the matching cl.exe on PATH: the Ninja
-      # generators ignore the preset's toolset field. It tracks the runner image, so it moves with it.
+      # no toolset: the VS 2026 instance's default is the compiler the image ships, the same choice
+      # ci.yml makes. The Ninja generators ignore the preset's toolset field, so the instance default
+      # is what puts cl.exe on PATH.
       - uses: rzlamrr/msvc-dev-cmd@70b9da25ce35e6470a3bd4be4b4a1a4929a61925 # v2
         with:
           arch: x64
           vsversion: "2026"
-          toolset: "14.52"
 
       # no vcpkgGitCommitId: the tool comes from run-vcpkg's default branch
       - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
