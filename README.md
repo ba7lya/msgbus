@@ -191,7 +191,7 @@ that downstream program, and CI builds and runs it against an install tree on ev
 
 ## Tests, examples and benchmarks
 
-All three are optional and each sits behind its own CMake option. First-party targets compile with
+All of them are optional and each sits behind its own CMake option. First-party targets compile with
 `/W4` or `-Wall -Wextra`; `-Dba7lya.msgbus_BUILD_WERROR=ON` turns those warnings into errors:
 
 ```console
@@ -207,6 +207,7 @@ $ ctest --preset linux-gcc-x64-test -C Debug
 | Target | Source | What it is |
 |---|---|---|
 | `ba7lya.msgbus.ut` | `tests/ut/` | GoogleTest suite, one file per unit (`error`, `trie`, `layer_matcher`, `prefix_matcher`, `router`, `executor`, `subscription`, `msgbus`, `publisher`, `subscriber`, `adapter`) |
+| `ba7lya.msgbus.it` | `tests/integration/` | components over a real bus through the public API: a named executor, an asynchronous publish, prefix matching, a consumed handler failure |
 | `msgbus_benchmark` | `benchmark/` | google benchmark: parse, matcher cycle/match, router resolve, sync fan-out, async round trip |
 | `msgbus_example_basic_matching` | `examples/basic_matching.cxx` | two overlapping patterns, three publishes, and which subscriber saw what |
 | `msgbus_example_wildcards` | `examples/wildcards.cxx` | five overlapping patterns and a reach matrix checked against a probe bus |
@@ -255,7 +256,8 @@ precompiled. Thread sanitizer runs with the dependencies uninstrumented — the 
 - `win-msvc`, `linux-gcc`, `linux-clang` — Windows 2022 and 2026, GCC 14/15/16, Clang 21/22/23, each in
   Debug and Release, each also instrumented (address on Windows, address/thread/undefined on Linux),
   with configure, build, CTest, and a smoke run of the benchmark and one example. The plain GCC Debug
-  entry also installs the package into a prefix, builds `tests/consumer/` against it, and runs it.
+  entry also installs the package into a prefix, builds `tests/consumer/` against it, runs it, and
+  compiles every public header on its own.
 - `clang-format` and `clang-tidy` — lint over `include src tests examples benchmark`, pinned to LLVM 23.
 
 Dependencies come from vcpkg, pinned by `VCPKG_COMMIT`; the vcpkg submodule is never checked out, since
@@ -277,6 +279,7 @@ include/          the public API: the headers an application includes
 src/              the implementation, compiled into the static library -- the bus, dispatcher, executor,
                   router, trie, matcher, the two matchers, route
 tests/ut/         unit tests
+tests/integration/ components over a real bus, through the public API only
 tests/consumer/   a downstream program built against the installed package in CI
 benchmark/        google benchmark suite
 examples/         buildable examples

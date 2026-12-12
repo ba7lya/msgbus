@@ -14,3 +14,5 @@ target_link_libraries(ba7lya.msgbus.ut PRIVATE ba7lya::msgbus_trace GTest::gtest
     $<$<BOOL:${ba7lya.msgbus_SANITIZER}>:ba7lya.msgbus_sanitizer>)
 
 gtest_discover_tests(ba7lya.msgbus.ut)
+
+add_subdirectory(integration)
