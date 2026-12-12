@@ -25,10 +25,11 @@
 #include <vector>
 
 #include "common.hxx"
+#include "delivery.hxx"
 #include "executor.hxx"
 #include "handler.hxx"
 #include "message.hxx"
-#include "router.hxx"
+#include "route.hxx"
 
 namespace ba7lya::msgbus {
 
@@ -214,7 +215,7 @@ inline std::exception_ptr dispatcher::dispatch(
     for (const auto& route : routes) {
         const auto target = route.options_.executor_;
         if (target == INLINE) {
-            if (const auto failure = router::deliver(route, *msg); failure && !first) { first = failure; }
+            if (const auto failure = deliver(route, *msg); failure && !first) { first = failure; }
             continue;
         }
 
@@ -239,7 +240,7 @@ inline std::exception_ptr dispatcher::dispatch(
         // lock beyond what `find` already did, and any handler's own exception stays on this thread,
         // where the failure recovery below can still reach a caller.
         if (exec->is_on_worker_thread()) {
-            const auto failure = router::deliver(route, *msg);
+            const auto failure = deliver(route, *msg);
             if (failure && !first) { first = failure; }
             continue;
         }
@@ -248,7 +249,7 @@ inline std::exception_ptr dispatcher::dispatch(
         // has long returned, and `on_failure` is the only channel left.
         const auto outcome = exec->submit(
             [route, msg, on_failure] {
-                const auto failure = router::deliver(route, *msg);
+                const auto failure = deliver(route, *msg);
                 if (!failure) { return; }
                 if (on_failure) {
                     try {
@@ -256,7 +257,7 @@ inline std::exception_ptr dispatcher::dispatch(
                     }
                     catch (...) {
                         // An error handler that throws has nowhere left to report it; swallowing keeps the
-                        // worker alive, matching `router::deliver`'s own branch.
+                        // worker alive, matching `deliver`'s own branch.
                     }
                 }
             },

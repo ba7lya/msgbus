@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "common.hxx"
+#include "delivery.hxx"
 #include "error.hxx"
 #include "layer_matcher.hxx"
 #include "router.hxx"
@@ -188,7 +189,7 @@ std::exception_ptr publish(const router& bus, topic name) {
         return nullptr;
     }
     const auto routes = bus.resolve(parsed.value().levels());
-    return router::deliver_all(routes, message { std::move(name), {}, {} });
+    return deliver_all(routes, message { std::move(name), {}, {} });
 }
 
 /// @brief A message-carrier for the cases that assert on the payload the handler saw.
@@ -499,7 +500,7 @@ TEST(router_test, only_the_first_unhandled_exception_is_returned) {
     const auto routes = bus.resolve(parsed.value().levels());
     ASSERT_EQ(routes.size(), 2u);
 
-    const auto failure = router::deliver_all(routes, make_message("device/room1/temp", ""));
+    const auto failure = deliver_all(routes, make_message("device/room1/temp", ""));
     ASSERT_NE(failure, nullptr);
 
     std::string message_text;
@@ -523,7 +524,7 @@ TEST(router_test, each_subscription_is_handed_the_message_it_was_sent) {
     const auto parsed = parse_topic("device/room1/temp");
     ASSERT_TRUE(parsed.has_value());
     const auto routes = bus.resolve(parsed.value().levels());
-    sink(router::deliver_all(routes, make_message("device/room1/temp", "22.5")));
+    sink(deliver_all(routes, make_message("device/room1/temp", "22.5")));
 
     EXPECT_EQ(seen, "22.5");
 }
@@ -569,7 +570,7 @@ TEST(router_test, a_subscription_cancelled_after_the_snapshot_still_runs) {
 
     // Deliberate: the snapshot holds its own copy of the callback, and the contract does not name
     // this window. Re-checking liveness per delivery would buy a second lock on the hot path.
-    static_cast<void>(router::deliver_all(routes, make_message("device/room1/temp", "")));
+    static_cast<void>(deliver_all(routes, make_message("device/room1/temp", "")));
     EXPECT_EQ(received.count(), 1u);
 }
 
@@ -585,7 +586,7 @@ TEST(router_test, a_snapshot_does_not_see_a_subscription_added_after_it) {
 
     armed.add(bus, "device/room1/temp", late.callback());
 
-    static_cast<void>(router::deliver_all(routes, make_message("device/room1/temp", "")));
+    static_cast<void>(deliver_all(routes, make_message("device/room1/temp", "")));
     EXPECT_EQ(late.count(), 0u);
 }
 

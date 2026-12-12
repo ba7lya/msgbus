@@ -358,7 +358,7 @@ int main() {
     const std::any failing { std::uint64_t { 0 } };
 
     // A synchronous publish still has a caller when its handler throws. There is no `error_handler`
-    // above, so `router::deliver` returns the failure rather than consuming it, the dispatcher returns
+    // above, so `deliver` returns the failure rather than consuming it, the dispatcher returns
     // it in turn, and `deliver_now` rethrows it -- on this thread, which means it travels all the way
     // out of `publish_sync` and lands in the `catch` below.
     auto caught = false;
@@ -387,7 +387,7 @@ int main() {
     }
 
     // A subscriber that supplies its own `error_handler` keeps the failure to itself on either path:
-    // `router::deliver` calls it and returns null, so nothing propagates to a publisher, the bus's
+    // `deliver` calls it and returns null, so nothing propagates to a publisher, the bus's
     // sink is not reached either, and the message counts as routed like any other.
     for (const auto& name : { topic_caught }) {
         bus_log(direction::PUBLISH_SYNC, name, failing);

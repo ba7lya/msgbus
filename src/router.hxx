@@ -30,7 +30,6 @@
 #include "handler.hxx"
 #include "layer_matcher.hxx"
 #include "matcher.hxx"
-#include "message.hxx"
 #include "route.hxx"
 #include "subscription.hxx"
 #include "topic.hxx"
@@ -170,51 +169,6 @@ public:
             routes.push_back(route { id, found->second.callback_, found->second.on_error_, found->second.options_ });
         }
         return routes;
-    }
-
-    /// @brief Runs one route, isolating whatever it throws.
-    /// @param edge the subscription to run
-    /// @param msg the message it is handed
-    /// @return the exception the callback threw and no error handler consumed, or null when the
-    /// delivery completed — or when `edge.on_error_` took the failure
-    /// @details A throw with an error handler set is fully consumed here: it neither skips the
-    /// sibling subscriptions nor reaches the caller. A throw without one is returned, and the
-    /// siblings are still delivered either way.
-    /// @note An error handler that throws is swallowed: there is nowhere left to report it, and
-    /// letting it out would cost the remaining subscriptions their delivery.
-    /// @note Static because it touches no router state, and must not: a worker thread running this
-    /// holds no lock, which is the whole point of resolving to a snapshot first.
-    [[nodiscard]]
-    static std::exception_ptr deliver(const route& route, const message& msg) {
-        try {
-            route.callback_(msg);
-        }
-        catch (...) {
-            const auto failure = std::current_exception();
-            if (!route.on_error_) { return failure; }
-            try {
-                route.on_error_(msg, failure);
-            }
-            catch (...) {
-                // Nowhere to report this. Swallowed so it cannot cost the remaining subscriptions.
-            }
-        }
-        return nullptr;
-    }
-
-    /// @brief Runs every route, isolating each one.
-    /// @return the first unhandled exception, or null when every route completed or handed its
-    /// failure to an error handler
-    /// @details Every route runs regardless of what the previous one threw.
-    /// @note It reports only the deliveries that ran on the calling thread. A route whose executor is
-    /// another thread is that thread's to run, and its failures are that thread's to report.
-    [[nodiscard]]
-    static std::exception_ptr deliver_all(std::span<const route> routes, const message& msg) {
-        std::exception_ptr first;
-        for (const auto& edge : routes) {
-            if (const auto failure = deliver(edge, msg); failure && !first) { first = failure; }
-        }
-        return first;
     }
 
     /// @brief How many subscriptions are live.
