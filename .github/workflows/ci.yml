@@ -261,6 +261,22 @@ jobs:
             -DCMAKE_PREFIX_PATH="${prefix};${PWD}/build/linux-gcc-x64/vcpkg_installed/x64-linux"
           cmake --build "${trace_consumer}"
 
+      # Every public header compiles on its own, with the include root and the one dependency it
+      # declares. A header that forgot an include fails here rather than in a user's translation unit --
+      # the build tree cannot catch it, because the library's own includes make the missing one visible.
+      - name: public headers are self-contained
+        if: matrix.san == '' && matrix.config == 'Debug'
+        run: |
+          set -euo pipefail
+          dependency_include="${PWD}/build/linux-gcc-x64/vcpkg_installed/x64-linux/include"
+          for header in include/*.hxx; do
+            printf '#include "%s"\n' "$(basename "${header}")" > "${RUNNER_TEMP}/self-contained.cxx"
+            g++-${{ matrix.version }} -std=c++23 -fsyntax-only \
+              -I include -isystem "${dependency_include}" \
+              -DBA7LYA_MSGBUS_LOG_ENABLED=1 \
+              "${RUNNER_TEMP}/self-contained.cxx"
+          done
+
       - name: upload test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
