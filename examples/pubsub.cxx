@@ -634,7 +634,7 @@ private:
 
 } // namespace
 
-int main() {
+int main() { // NOLINT(bugprone-exception-escape): an example lets a failure terminate with its what()
     using namespace ba7lya::msgbus;
 
     // One bus, and one object of every type this file defines. `arrival` is the value type the logs hold, so

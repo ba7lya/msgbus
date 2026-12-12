@@ -80,7 +80,7 @@ std::size_t count_reach(ba7lya::msgbus::msgbus& bus, std::string_view pattern) {
 
 } // namespace
 
-int main() {
+int main() { // NOLINT(bugprone-exception-escape): an example lets a failure terminate with its what()
     using namespace ba7lya::msgbus;
 
     msgbus bus;

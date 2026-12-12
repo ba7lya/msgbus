@@ -419,7 +419,8 @@ private:
                 try {
                     on_exception_(std::current_exception());
                 }
-                catch (...) {
+                catch (...) { // NOLINT(bugprone-empty-catch): the swallow is the contract -- the sink threw and nothing
+                              // above can take it
                     // The sink itself threw. Nowhere is left to report it; swallowing keeps the worker
                     // alive and the queue draining.
                 }

@@ -211,7 +211,7 @@ bool run_sequence(msgbus& bus, ledger& reader) {
 
 } // namespace
 
-int main() {
+int main() { // NOLINT(bugprone-exception-escape): an example lets a failure terminate with its what()
     using namespace ba7lya::msgbus;
 
     const auto main_thread = std::this_thread::get_id();

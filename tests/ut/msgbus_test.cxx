@@ -853,14 +853,7 @@ TEST(msgbus_test, flush_from_the_routing_worker_throws) {
     ASSERT_TRUE(reported.load(std::memory_order_acquire))
         << "the throw must have reached the subscription's error handler";
     const auto cause = failure;
-    try {
-        std::rethrow_exception(cause);
-    }
-    catch (const std::invalid_argument&) {
-    }
-    catch (...) {
-        ADD_FAILURE() << "expected std::invalid_argument";
-    }
+    EXPECT_THROW(std::rethrow_exception(cause), std::invalid_argument);
 }
 
 // --- executor dispatch --------------------------------------------------------------------------------

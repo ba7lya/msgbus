@@ -59,7 +59,7 @@ void report(tally& subscriber, const ba7lya::msgbus::message& msg) {
 
 } // namespace
 
-int main() {
+int main() { // NOLINT(bugprone-exception-escape): an example lets a failure terminate with its what()
     using namespace ba7lya::msgbus;
 
     // A bus is one object. Nothing else needs constructing: the routing worker starts with it.

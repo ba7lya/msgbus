@@ -235,7 +235,7 @@ public:
         try {
             static_cast<void>(worker_->drain());
         }
-        catch (...) {
+        catch (...) { // NOLINT(bugprone-empty-catch): self-drain case; already stopped accepting
             // Only the self-drain case; the worker has already stopped accepting and will finish the queue.
         }
         worker_->release();
@@ -285,7 +285,7 @@ private:
         try {
             on_exception_(std::move(failure));
         }
-        catch (...) {
+        catch (...) { // NOLINT(bugprone-empty-catch): nothing above the sink to report it
             // Nowhere above this to report it; dropping it keeps the worker alive.
         }
     }

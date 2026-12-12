@@ -220,8 +220,10 @@ TEST(subscriber_test, destroying_the_subscriber_cancels_everything_it_holds) {
     registering_bus bus;
     {
         subscriber listener(bus);
-        static_cast<void>(listener.subscribe("a", noop()));
-        static_cast<void>(listener.subscribe("b", noop()));
+        const auto first = listener.subscribe("a", noop());
+        const auto second = listener.subscribe("b", noop());
+        ASSERT_TRUE(first.has_value());
+        ASSERT_TRUE(second.has_value());
     }
 
     EXPECT_EQ(bus.cancelled.size(), 2u);
@@ -231,7 +233,8 @@ TEST(subscriber_test, destroying_the_subscriber_cancels_everything_it_holds) {
 TEST(subscriber_test, cancelling_all_leaves_the_subscriber_empty_and_reusable) {
     registering_bus bus;
     subscriber listener(bus);
-    static_cast<void>(listener.subscribe("a", noop()));
+    const auto registered = listener.subscribe("a", noop());
+    ASSERT_TRUE(registered.has_value());
 
     listener.cancel_all();
 
@@ -250,7 +253,7 @@ TEST(subscriber_test, moving_hands_the_registrations_over_without_cancelling_the
 
     subscriber destination(std::move(source));
 
-    EXPECT_TRUE(source.empty()) << "the moved-from subscriber owns nothing";
+    EXPECT_TRUE(source.empty()) << "the moved-from subscriber owns nothing"; // NOLINT(bugprone-use-after-move)
     EXPECT_TRUE(bus.cancelled.empty()) << "a move is not a cancellation";
     EXPECT_TRUE(destination.contains(id));
     EXPECT_EQ(destination.count(), 1u);
@@ -279,7 +282,13 @@ TEST(subscriber_test, an_empty_handler_throws_rather_than_being_registered) {
     registering_bus bus;
     subscriber listener(bus);
 
-    EXPECT_THROW(static_cast<void>(listener.subscribe("a", handler {})), std::invalid_argument);
+    EXPECT_THROW(
+        {
+            const auto rejected = listener.subscribe("a", handler {});
+            static_cast<void>(rejected);
+        },
+        std::invalid_argument
+    );
 }
 
 } // namespace ba7lya::msgbus

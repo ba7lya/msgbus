@@ -183,7 +183,8 @@ public:
     /// @note `close` then `release` rather than `release` alone, because `release` per executor would join
     /// executor 1 before executor 2 had been told to stop, which is exactly the window the two passes
     /// remove. Idempotent: a second call finds every executor already closed and already joined.
-    void release() noexcept {
+    void release() noexcept { // NOLINT(bugprone-exception-escape): the only throwing step is the snapshot allocation; a
+                              // bad_alloc on the teardown path is fatal anyway
         std::vector<std::shared_ptr<executor>> all;
         {
             const std::shared_lock<std::shared_mutex> lock(mutex_);
@@ -255,7 +256,8 @@ inline std::exception_ptr dispatcher::dispatch(
                     try {
                         on_failure(*msg, failure);
                     }
-                    catch (...) {
+                    catch (...) { // NOLINT(bugprone-empty-catch): the swallow is the contract -- an error handler that
+                                  // throws has nowhere left to report it
                         // An error handler that throws has nowhere left to report it; swallowing keeps the
                         // worker alive, matching `deliver`'s own branch.
                     }

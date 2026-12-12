@@ -201,6 +201,7 @@ TEST(subscription_test, a_handle_created_inside_a_delivery_outlives_it) {
 
     bus.publish_sync("a/b", std::any { 1 });
     ASSERT_TRUE(added_later.has_value()) << "the handler ran and registered";
+    if (!added_later.has_value()) { return; }
 
     EXPECT_TRUE(added_later->cancel());
     EXPECT_EQ(bus.subscription_count(), 1u) << "only the trigger is left";

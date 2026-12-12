@@ -37,7 +37,8 @@ void subscription::release() noexcept {
         try {
             static_cast<void>(bus_->unsubscribe(id_));
         }
-        catch (...) {
+        catch (...) { // NOLINT(bugprone-empty-catch): the bus is already tearing down; there is nothing to report and
+                      // nothing left to try
             // See above: nothing to report, and nothing left to try.
         }
     }

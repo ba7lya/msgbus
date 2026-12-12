@@ -46,7 +46,8 @@ inline std::exception_ptr deliver(const route& route, const message& msg) {
         try {
             route.on_error_(msg, failure);
         }
-        catch (...) {
+        catch (...) { // NOLINT(bugprone-empty-catch): the swallow is the contract -- an error handler that throws has
+                      // nowhere left to report it
             // Nowhere to report this. Swallowed so it cannot cost the remaining subscriptions.
         }
     }

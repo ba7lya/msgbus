@@ -129,7 +129,10 @@ BENCHMARK(bm_parse_topic)->Unit(::benchmark::kNanosecond);
 static void bm_matcher_cycle(::benchmark::State& state) {
     layer_matcher matcher;
     for (std::int64_t level = 1; level <= state.range(0); ++level) {
-        static_cast<void>(matcher.add(pattern_for_depth(static_cast<std::size_t>(level)), 1));
+        if (!matcher.add(pattern_for_depth(static_cast<std::size_t>(level)), 1)) {
+            state.SkipWithError("the benchmark's own subscription pattern was rejected");
+            return;
+        }
     }
 
     subscription_id next = 100;

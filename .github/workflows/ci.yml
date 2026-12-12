@@ -451,18 +451,31 @@ jobs:
       - name: assert the compile database exists
         run: test -s build/linux-clang-x64/compile_commands.json
 
-      # report only: clang-tidy exits non-zero for a compiler error but not for a warning
+      # reports every group; the gate below is what fails the job
       #
-      # -source-filter names tests/examples/benchmark only: .cxx files added under include/ would
-      # need adding there too
+      # -source-filter names the first-party trees only: .cxx files added under include/ would need
+      # adding there too
       - name: clang-tidy
         run: |
           set -o pipefail
           run-clang-tidy-${LLVM_VERSION} -p build/linux-clang-x64 \
             -clang-tidy-binary clang-tidy-${LLVM_VERSION} \
-            -source-filter '/(tests|examples|benchmark)/' \
-            -header-filter '.*/(include|tests|examples|benchmark)/.*' \
+            -source-filter '/(src|tests|examples|benchmark)/' \
+            -header-filter '.*/(include|src|tests|examples|benchmark)/.*' \
             2>&1 | tee clang-tidy.log
+
+      # Gate on the groups whose baseline is empty: `bugprone`, `cert`, `concurrency`. The remaining
+      # groups still carry a style baseline too large to hold at zero yet -- `modernize-use-trailing-return-type`
+      # alone is hundreds of findings -- so they stay report-only until that is worked down. A finding in a
+      # gated group fails the job; clang-analyzer is deliberately not in the list, because its runtime on
+      # this tree is what the nightly can afford, not a push-triggered run.
+      - name: clang-tidy gate
+        run: |
+          set -euo pipefail
+          if grep -nE '\[(bugprone|cert|concurrency)-[a-z0-9._-]+\]' clang-tidy.log; then
+            echo "::error::clang-tidy reported a finding in a gated group (bugprone, cert, concurrency)"
+            exit 1
+          fi
 
       # the log alone sits behind an artifact click, so the count and first page also go to the job
       # summary

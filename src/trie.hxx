@@ -127,7 +127,8 @@ public:
 
     trie(const trie&) = delete;
     trie& operator=(const trie&) = delete;
-    trie(trie&&) noexcept = default;
+    trie(trie&&) noexcept = default; // NOLINT(bugprone-exception-escape): std::optional<T> moves noexcept for this
+                                     // tree's only payload, subscription_set
     trie& operator=(trie&&) noexcept = default;
 
     ~trie() = default;
