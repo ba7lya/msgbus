@@ -111,9 +111,22 @@ target_include_directories(${PROJECT_NAME}
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${PROJECT_SOURCE_DIR}/src/)
-target_link_libraries(${PROJECT_NAME} PUBLIC spdlog::spdlog Threads::Threads)
+# The core links the standard library and the platform thread library only: `src/` never reaches
+# spdlog, and the trace helper is a separate target below. A consumer that never includes `logger.hxx`
+# therefore never needs spdlog at all.
+target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads)
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+
+# --- trace ---
+# `logger.hxx` is the one public header that uses spdlog, and it is optional: the bus never logs. The
+# dependency lives on this INTERFACE target, so linking `ba7lya::msgbus` alone pulls no logging library
+# and a program that wants the trace links `ba7lya::msgbus_trace` on top. In the installed package the
+# two arrive as separate imported targets, and the package config only looks for spdlog quietly.
+add_library(${PROJECT_NAME}_trace INTERFACE)
+add_library(ba7lya::msgbus_trace ALIAS ${PROJECT_NAME}_trace)
+set_target_properties(${PROJECT_NAME}_trace PROPERTIES EXPORT_NAME msgbus_trace)
+target_link_libraries(${PROJECT_NAME}_trace INTERFACE ${PROJECT_NAME} spdlog::spdlog)
 
 # --- warnings ---
 # A variable rather than an INTERFACE target: a static library's private link dependencies travel in its
@@ -200,11 +213,12 @@ endif()
 
 # --- install ---
 # The package is consumable with `find_package(ba7lya.msgbus CONFIG REQUIRED)` and links as
-# `ba7lya::msgbus`. The headers are installed into the namespace-shaped directory while the target's
-# install interface names the include root, so a consumer writes
-# `#include <ba7lya/msgbus/msgbus.hxx>` and the library's own headers keep resolving by bare filename.
+# `ba7lya::msgbus`; the trace helper is the second target, `ba7lya::msgbus_trace`. The headers are
+# installed into the namespace-shaped directory while the targets' install interface names the include
+# root, so a consumer writes `#include <ba7lya/msgbus/msgbus.hxx>` and the library's own headers keep
+# resolving by bare filename.
 install(FILES ${MSGBUS_PUBLIC_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ba7lya/msgbus)
-install(TARGETS ${PROJECT_NAME} EXPORT ba7lya.msgbusTargets
+install(TARGETS ${PROJECT_NAME} ${PROJECT_NAME}_trace EXPORT ba7lya.msgbusTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(EXPORT ba7lya.msgbusTargets

@@ -2,11 +2,13 @@
 
 @PACKAGE_INIT@
 
-# The installed target links `spdlog::spdlog` and `Threads::Threads`, so both are resolved here rather
-# than left to the consumer to discover.
 include(CMakeFindDependencyMacro)
-find_dependency(spdlog CONFIG)
 find_dependency(Threads)
+
+# spdlog belongs to the trace helper alone: a program that links only `ba7lya::msgbus` never includes
+# `logger.hxx` and must not be forced to install spdlog. The lookup is quiet for that reason; a program
+# that links `ba7lya::msgbus_trace` without spdlog present fails with the missing target named.
+find_package(spdlog CONFIG QUIET)
 
 include("${CMAKE_CURRENT_LIST_DIR}/ba7lya.msgbusTargets.cmake")
 

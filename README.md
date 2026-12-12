@@ -12,8 +12,9 @@ and the bus resolves one against the other — level by level, or by literal pre
 A gateway collects readings from many devices, normalises them, and hands them to whatever consumes
 them — a logger, a protocol adapter, an uplink. `ba7lya.msgbus` is the piece in the middle, and it also
 decides *which thread* hears: every subscription can name an executor, so its handler runs inline with the
-publisher or on a worker of its own. It is a static library, C++23, and depends on nothing but the standard
-library and [spdlog](https://github.com/gabime/spdlog) for diagnostics.
+publisher or on a worker of its own. It is a static library, C++23, and the core depends on nothing but
+the standard library; the optional trace header adds
+[spdlog](https://github.com/gabime/spdlog).
 
 ## Topics
 
@@ -104,10 +105,11 @@ bus_log(direction::PUBLISH_SYNC, "site/line1/device7/sensor/temperature", readin
 // 2026-10-17 01:14:13.630 [19952] SUB        site/line1/device7/sensor/temperature  23175  (line-reader)
 ```
 
-One line per event — timestamp, thread, direction, topic, payload — over spdlog. `direction` separates
-`publish_sync` from `publish_async` because the pair answers with the thread field what neither answers
-alone: a synchronous publish and the deliveries it produces share a thread id, an asynchronous one and
-its deliveries do not.
+One line per event — timestamp, thread, direction, topic, payload — over spdlog. It is the one public
+header with a dependency: link `ba7lya::msgbus_trace` to get it, and the core stays spdlog-free.
+`direction` separates `publish_sync` from `publish_async` because the pair answers with the thread field
+what neither answers alone: a synchronous publish and the deliveries it produces share a thread id, an
+asynchronous one and its deliveries do not.
 
 Two switches, doing different jobs. At build time, `ba7lya.msgbus_BUILD_LOG` (`ON` by default) decides
 whether the trace is compiled in at all: off, the header emits no spdlog call and not one call site
@@ -179,8 +181,11 @@ target_link_libraries(my-app PRIVATE ba7lya::msgbus)
 #include <ba7lya/msgbus/msgbus.hxx>
 ```
 
-The installed target carries `cxx_std_23`, the include root, spdlog and the platform thread library, so
-nothing else has to be found by hand. Building from this tree instead keeps the flat spelling
+The package exports two targets. `ba7lya::msgbus` carries `cxx_std_23`, the include root and the platform
+thread library, so nothing else has to be found by hand — and nothing else has to be installed. A program
+that also includes the trace header links `ba7lya::msgbus_trace` on top, which is where the spdlog
+dependency lives: the package config looks for spdlog quietly, so a machine with the bus alone is enough
+for a program that never uses `logger.hxx`. Building from this tree instead keeps the flat spelling
 (`#include "msgbus.hxx"`), because the build interface names `include/` itself. `tests/consumer/` is exactly
 that downstream program, and CI builds and runs it against an install tree on every run.
 

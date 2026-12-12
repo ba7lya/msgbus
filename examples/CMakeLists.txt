@@ -10,7 +10,7 @@ foreach(MSGBUS_EXAMPLE_SOURCE IN LISTS MSGBUS_EXAMPLE_SOURCES)
     get_filename_component(MSGBUS_EXAMPLE_NAME "${MSGBUS_EXAMPLE_SOURCE}" NAME_WE)
     add_executable("msgbus_example_${MSGBUS_EXAMPLE_NAME}" "${MSGBUS_EXAMPLE_SOURCE}")
     target_compile_options("msgbus_example_${MSGBUS_EXAMPLE_NAME}" PRIVATE ${MSGBUS_WARNING_FLAGS})
-    target_link_libraries("msgbus_example_${MSGBUS_EXAMPLE_NAME}" PRIVATE ba7lya::msgbus
+    target_link_libraries("msgbus_example_${MSGBUS_EXAMPLE_NAME}" PRIVATE ba7lya::msgbus_trace
         $<$<BOOL:${ba7lya.msgbus_SANITIZER}>:ba7lya.msgbus_sanitizer>)
     set_target_properties("msgbus_example_${MSGBUS_EXAMPLE_NAME}" PROPERTIES FOLDER "examples")
 endforeach()

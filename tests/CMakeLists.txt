@@ -10,7 +10,7 @@ add_executable(ba7lya.msgbus.ut ${MSGBUS_TEST_SOURCES})
 target_include_directories(ba7lya.msgbus.ut PRIVATE "${CMAKE_SOURCE_DIR}/src")
 
 target_compile_options(ba7lya.msgbus.ut PRIVATE ${MSGBUS_WARNING_FLAGS})
-target_link_libraries(ba7lya.msgbus.ut PRIVATE ba7lya::msgbus GTest::gtest_main
+target_link_libraries(ba7lya.msgbus.ut PRIVATE ba7lya::msgbus_trace GTest::gtest_main
     $<$<BOOL:${ba7lya.msgbus_SANITIZER}>:ba7lya.msgbus_sanitizer>)
 
 gtest_discover_tests(ba7lya.msgbus.ut)
