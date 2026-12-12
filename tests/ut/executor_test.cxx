@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@
 
 #include "common.hxx"
 #include "executor.hxx"
+#include "waiter.hxx"
 
 namespace ba7lya::msgbus {
 
@@ -96,7 +98,7 @@ public:
         std::condition_variable& signal, std::unique_lock<std::mutex>& lock, std::chrono::milliseconds timeout,
         const std::function<bool()>& ready
     ) override {
-        timeouts.push_back(timeout);
+        timeouts_.push_back(timeout);
         if (mode_ == mode::EXPIRE) { return ready(); }
         signal.wait(lock, ready);
         return true;
@@ -105,9 +107,13 @@ public:
     void set_mode(mode how) noexcept { mode_ = how; }
 
     /// @brief Every timeout the caller asked for, in order.
-    std::vector<std::chrono::milliseconds> timeouts;
+    [[nodiscard]]
+    const std::vector<std::chrono::milliseconds>& timeouts() const noexcept {
+        return timeouts_;
+    }
 
 private:
+    std::vector<std::chrono::milliseconds> timeouts_;
     mode mode_;
 };
 
@@ -461,8 +467,8 @@ TEST(executor_test, drain_asks_the_injected_clock_and_reports_its_answer) {
     blocker.wait_entered();
 
     EXPECT_FALSE(exec.drain(std::chrono::milliseconds { 25 })) << "the item is still in flight";
-    ASSERT_EQ(clock->timeouts.size(), 1u);
-    EXPECT_EQ(clock->timeouts.front(), std::chrono::milliseconds { 25 });
+    ASSERT_EQ(clock->timeouts().size(), 1u);
+    EXPECT_EQ(clock->timeouts().front(), std::chrono::milliseconds { 25 });
 
     blocker.open();
     clock->set_mode(scripted_waiter::mode::WAIT);
@@ -584,7 +590,7 @@ TEST(executor_test, pending_never_exceeds_capacity_under_concurrent_submits) {
 TEST(executor_test, an_exception_escaping_an_item_goes_to_the_sink) {
     std::atomic<int> sink_calls { 0 };
     std::exception_ptr captured;
-    executor exec(UNBOUNDED, [&sink_calls, &captured](std::exception_ptr failure) {
+    executor exec(UNBOUNDED, [&sink_calls, &captured](const std::exception_ptr& failure) {
         ++sink_calls;
         captured = failure;
     });
@@ -609,7 +615,7 @@ TEST(executor_test, an_exception_escaping_an_item_goes_to_the_sink) {
 
 TEST(executor_test, a_throwing_item_does_not_stop_the_queue) {
     std::atomic<int> sink_calls { 0 };
-    executor exec(UNBOUNDED, [&sink_calls](std::exception_ptr) { ++sink_calls; });
+    executor exec(UNBOUNDED, [&sink_calls](const std::exception_ptr&) { ++sink_calls; });
     std::atomic<bool> second_ran { false };
 
     EXPECT_EQ(exec.submit([] { throw std::runtime_error("boom"); }), submit_status::ACCEPTED);
@@ -634,7 +640,7 @@ TEST(executor_test, an_empty_sink_swallows_the_exception) {
 
 TEST(executor_test, a_sink_that_throws_is_swallowed) {
     std::atomic<int> sink_calls { 0 };
-    executor exec(UNBOUNDED, [&sink_calls](std::exception_ptr) {
+    executor exec(UNBOUNDED, [&sink_calls](const std::exception_ptr&) {
         ++sink_calls;
         throw std::runtime_error("the sink itself failed");
     });
@@ -654,7 +660,7 @@ TEST(executor_test, a_sink_that_throws_is_swallowed) {
 TEST(executor_test, a_submitted_item_that_throws_does_not_terminate_the_process) {
     // The run() loop's try/catch is all that stands between a throwing closure and std::terminate;
     // reaching the assertions below is itself the assertion.
-    executor exec(UNBOUNDED, [](std::exception_ptr) {});
+    executor exec(UNBOUNDED, [](const std::exception_ptr&) {});
     for (int i = 0; i < 8; ++i) {
         EXPECT_EQ(exec.submit([] { throw std::logic_error("x"); }), submit_status::ACCEPTED);
     }

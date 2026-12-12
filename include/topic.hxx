@@ -85,17 +85,17 @@ struct topic_level {
 
     [[nodiscard]]
     static topic_level literal(std::string_view text) {
-        return topic_level { level_kind::LITERAL, std::string(text) };
+        return topic_level { .kind_ = level_kind::LITERAL, .text_ = std::string(text) };
     }
 
     [[nodiscard]]
     static topic_level single_level() {
-        return topic_level { level_kind::SINGLE_LEVEL, "+" };
+        return topic_level { .kind_ = level_kind::SINGLE_LEVEL, .text_ = "+" };
     }
 
     [[nodiscard]]
     static topic_level multi_level() {
-        return topic_level { level_kind::MULTI_LEVEL, "#" };
+        return topic_level { .kind_ = level_kind::MULTI_LEVEL, .text_ = "#" };
     }
 
     /// @brief Whether two levels play the same role and spell the same text.

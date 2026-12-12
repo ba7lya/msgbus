@@ -392,7 +392,11 @@ public:
     [[nodiscard]]
     executor_stats stats() const noexcept {
         const std::unique_lock lock(mutex_);
-        return { submitted_, dropped_, rejected_, completed_, failed_ };
+        return { .submitted_ = submitted_,
+                 .dropped_ = dropped_,
+                 .rejected_ = rejected_,
+                 .completed_ = completed_,
+                 .failed_ = failed_ };
     }
 
 private:

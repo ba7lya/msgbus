@@ -30,15 +30,20 @@
 #include <vector>
 
 #include "common.hxx"
-#include "dispatcher.hxx"
-#include "error.hxx"
 #include "executor.hxx"
 #include "layer_matcher.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
 #include "router.hxx"
 #include "subscription.hxx"
+#include "topic.hxx"
 
 namespace ba7lya::msgbus::bench {
+
+// Google Benchmark's canonical loop stores the tick into `_`, which the body never reads. The framework
+// requires the binding, so the store is the API's shape rather than a defect.
+// NOLINTBEGIN(clang-analyzer-deadcode.DeadStores)
+namespace {
 
 namespace {
 
@@ -47,7 +52,7 @@ namespace {
 /// Spelled once, because the failure mode this guards against is a benchmark that quietly stops
 /// matching: change the pattern in one place and leave the topic behind, and the resolve returns an
 /// empty snapshot while the number still looks plausible.
-constexpr topic k_device_topic = "site/line1/device7/sensor/telemetry";
+constexpr topic K_DEVICE_TOPIC = "site/line1/device7/sensor/telemetry";
 
 /// @brief A payload the handlers may look at, so the delivery cannot be optimised away.
 ///
@@ -101,7 +106,7 @@ std::string_view pattern_for_depth(std::size_t depth) {
     case 2:  return "site/line1";
     case 3:  return "site/line1/device7";
     case 4:  return "site/line1/device7/sensor";
-    default: return k_device_topic;
+    default: return K_DEVICE_TOPIC;
     }
 }
 
@@ -109,9 +114,9 @@ std::string_view pattern_for_depth(std::size_t depth) {
 ///
 /// Every publish does this exactly once, and it allocates a `std::string` per level, so this is
 /// where the allocator shows up. Nothing else here can be faster than it.
-static void bm_parse_topic(::benchmark::State& state) {
+void bm_parse_topic(::benchmark::State& state) {
     for (auto _ : state) {
-        const auto parsed = parse_topic(k_device_topic);
+        const auto parsed = parse_topic(K_DEVICE_TOPIC);
         if (!parsed) {
             state.SkipWithError("the benchmark's own topic was rejected");
             return;
@@ -126,7 +131,7 @@ BENCHMARK(bm_parse_topic)->Unit(::benchmark::kNanosecond);
 ///
 /// An insert plus a prune per iteration, which is what a gateway that re-subscribes on reconnect
 /// pays. The pattern is a leaf at the full depth so the insert cannot stop early on a shared prefix.
-static void bm_matcher_cycle(::benchmark::State& state) {
+void bm_matcher_cycle(::benchmark::State& state) {
     layer_matcher matcher;
     for (std::int64_t level = 1; level <= state.range(0); ++level) {
         if (!matcher.add(pattern_for_depth(static_cast<std::size_t>(level)), 1)) {
@@ -155,7 +160,7 @@ BENCHMARK(bm_matcher_cycle)->Arg(1)->Arg(5)->Unit(::benchmark::kMicrosecond);
 /// what it does on the read path. What the walk costs to allocate is part of the number: the match
 /// now returns its own set, so the allocation is inside the measurement rather than hoisted out of
 /// it the way a caller's reused set would be.
-static void bm_matcher_match(::benchmark::State& state) {
+void bm_matcher_match(::benchmark::State& state) {
     layer_matcher matcher;
     for (std::int64_t i = 0; i < state.range(0); ++i) {
         const auto added = matcher.add("site/#", static_cast<subscription_id>(i + 1));
@@ -164,7 +169,7 @@ static void bm_matcher_match(::benchmark::State& state) {
             return;
         }
     }
-    const auto parsed = parse_topic(k_device_topic);
+    const auto parsed = parse_topic(K_DEVICE_TOPIC);
     if (!parsed) {
         state.SkipWithError("the benchmark's own topic was rejected");
         return;
@@ -181,7 +186,7 @@ BENCHMARK(bm_matcher_match)->Arg(1)->Arg(64)->Arg(512)->Unit(::benchmark::kNanos
 /// Separates the two halves of `publish_sync`: the walk and the snapshot, with the fan-out and the
 /// `std::any` removed. The router is the piece the bus wraps a thread and a queue around, so this is
 /// its own cost, and any change to the snapshot's shape has a number here that moves.
-static void bm_router_resolve(::benchmark::State& state) {
+void bm_router_resolve(::benchmark::State& state) {
     router routes;
     // The handles outlive the loop for the reason the table has no fan-out in this benchmark: the
     // routing cost is what is measured, and a table emptied before the first `resolve` would be the
@@ -195,7 +200,7 @@ static void bm_router_resolve(::benchmark::State& state) {
         }
         armed.push_back(*std::move(added));
     }
-    const auto parsed = parse_topic(k_device_topic);
+    const auto parsed = parse_topic(K_DEVICE_TOPIC);
     if (!parsed) {
         state.SkipWithError("the benchmark's own topic was rejected");
         return;
@@ -211,7 +216,7 @@ BENCHMARK(bm_router_resolve)->Arg(1)->Arg(64)->Arg(512)->Unit(::benchmark::kNano
 ///
 /// The baseline sink, and the number a gateway's synchronous path lives at. The handlers are
 /// deliberately empty -- a handler that did work would put its cost inside a routing measurement.
-static void bm_publish_sync_fanout(::benchmark::State& state) {
+void bm_publish_sync_fanout(::benchmark::State& state) {
     msgbus bus;
     std::vector<subscription> armed;
     if (!add_inline_subscriptions(bus, "site/#", static_cast<std::size_t>(state.range(0)), armed)) {
@@ -219,7 +224,7 @@ static void bm_publish_sync_fanout(::benchmark::State& state) {
         return;
     }
 
-    for (auto _ : state) { bus.publish_sync(k_device_topic, sample_payload(1)); }
+    for (auto _ : state) { bus.publish_sync(K_DEVICE_TOPIC, sample_payload(1)); }
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 
@@ -230,7 +235,7 @@ BENCHMARK(bm_publish_sync_fanout)->Arg(1)->Arg(8)->Arg(64)->Arg(512)->Unit(::ben
 /// A gateway publishes far more topics than anything subscribes to, so this is the realistic number
 /// and the one above is the ceiling. Read together they bracket the walk: the difference between
 /// them is the fan-out.
-static void bm_publish_sync_no_match(::benchmark::State& state) {
+void bm_publish_sync_no_match(::benchmark::State& state) {
     msgbus bus;
     std::vector<subscription> armed;
     for (std::int64_t i = 0; i < state.range(0); ++i) {
@@ -242,7 +247,7 @@ static void bm_publish_sync_no_match(::benchmark::State& state) {
         armed.push_back(*std::move(added));
     }
 
-    for (auto _ : state) { bus.publish_sync(k_device_topic, sample_payload(1)); }
+    for (auto _ : state) { bus.publish_sync(K_DEVICE_TOPIC, sample_payload(1)); }
 }
 
 BENCHMARK(bm_publish_sync_no_match)->Arg(1)->Arg(64)->Arg(512)->Unit(::benchmark::kMicrosecond);
@@ -251,7 +256,7 @@ BENCHMARK(bm_publish_sync_no_match)->Arg(1)->Arg(64)->Arg(512)->Unit(::benchmark
 ///
 /// The trie walks one node per level, so this is where a deeper hierarchy shows up. A subscription is
 /// registered at every depth so each row has the same fan-out and only the walk length varies.
-static void bm_publish_sync_depth(::benchmark::State& state) {
+void bm_publish_sync_depth(::benchmark::State& state) {
     msgbus bus;
     std::vector<subscription> armed;
     const auto depth = state.range(0);
@@ -262,7 +267,7 @@ static void bm_publish_sync_depth(::benchmark::State& state) {
         }
     }
 
-    for (auto _ : state) { bus.publish_sync(k_device_topic, sample_payload(1)); }
+    for (auto _ : state) { bus.publish_sync(K_DEVICE_TOPIC, sample_payload(1)); }
     state.SetItemsProcessed(state.iterations() * depth);
 }
 
@@ -275,7 +280,7 @@ BENCHMARK(bm_publish_sync_depth)->Arg(1)->Arg(3)->Arg(5)->Unit(::benchmark::kMic
 /// a queue insert, and it would also fill the queue without bound, so it would end up timing the
 /// drop policy rather than the bus. Draining each message makes this the honest "one publish, one
 /// route" number -- what a gateway's asynchronous throughput actually is.
-static void bm_publish_async_round_trip(::benchmark::State& state) {
+void bm_publish_async_round_trip(::benchmark::State& state) {
     msgbus bus;
     std::vector<subscription> armed;
     if (!add_inline_subscriptions(bus, "site/#", static_cast<std::size_t>(state.range(0)), armed)) {
@@ -284,7 +289,7 @@ static void bm_publish_async_round_trip(::benchmark::State& state) {
     }
 
     for (auto _ : state) {
-        const auto outcome = bus.publish_async(k_device_topic, sample_payload(1));
+        const auto outcome = bus.publish_async(K_DEVICE_TOPIC, sample_payload(1));
         if (outcome != publish_status::ACCEPTED) {
             state.SkipWithError("the routing queue refused a message");
             return;
@@ -301,7 +306,7 @@ BENCHMARK(bm_publish_async_round_trip)->Arg(1)->Arg(64)->Unit(::benchmark::kMicr
 /// The queue is bounded at one and never drained inside the loop, so every publish after the first
 /// evicts its predecessor. This is the only benchmark here whose subject is the queue's bound rather
 /// than the routing table, and it is the price a slow subscriber puts on its publisher.
-static void bm_publish_async_drop_oldest(::benchmark::State& state) {
+void bm_publish_async_drop_oldest(::benchmark::State& state) {
     msgbus bus { matcher_type::LAYER, 1, back_pressure::DROP_OLDEST };
     std::vector<subscription> armed;
     if (!add_inline_subscriptions(bus, "site/#", 1, armed)) {
@@ -312,7 +317,7 @@ static void bm_publish_async_drop_oldest(::benchmark::State& state) {
     // The return value is kept rather than cast away: the eviction this benchmark exists to measure
     // is reported on it and nowhere else, so `DoNotOptimize` on it is also what keeps the eviction
     // from being optimised out of the loop.
-    for (auto _ : state) { ::benchmark::DoNotOptimize(bus.publish_async(k_device_topic, sample_payload(1))); }
+    for (auto _ : state) { ::benchmark::DoNotOptimize(bus.publish_async(K_DEVICE_TOPIC, sample_payload(1))); }
     static_cast<void>(bus.flush());
 }
 
@@ -322,7 +327,7 @@ BENCHMARK(bm_publish_async_drop_oldest)->Unit(::benchmark::kMicrosecond);
 ///
 /// An `unordered_map` insert plus a trie insert under the router's exclusive lock, so this is the
 /// number that says whether a reconnect re-subscribing a few hundred topics is a problem.
-static void bm_subscribe_unsubscribe(::benchmark::State& state) {
+void bm_subscribe_unsubscribe(::benchmark::State& state) {
     msgbus bus;
     std::vector<subscription> armed;
     if (!add_inline_subscriptions(bus, "site/#", static_cast<std::size_t>(state.range(0)), armed)) {
@@ -350,7 +355,7 @@ BENCHMARK(bm_subscribe_unsubscribe)->Arg(0)->Arg(64)->Arg(512)->Unit(::benchmark
 /// model -- those hold the topic fixed and vary one subscription. Here the subscriptions are all
 /// distinct leaves and the topic moves, so a change in the trie's branching has a number that moves
 /// rather than one drowned by the fan-out.
-static void bm_wide_table(::benchmark::State& state) {
+void bm_wide_table(::benchmark::State& state) {
     msgbus bus;
     const auto count = static_cast<std::size_t>(state.range(0));
 
@@ -384,8 +389,8 @@ BENCHMARK(bm_wide_table)->Arg(64)->Arg(1024)->Unit(::benchmark::kMicrosecond);
 /// The dispatcher's own cost is otherwise invisible: it sits between the resolve above and the
 /// handler inside the fan-out, so a change there would be lost in the noise. These three are its
 /// read-only entry points, and they are what a hot-path handler actually calls.
-static void bm_executor_probe(::benchmark::State& state) {
-    executor runner;
+void bm_executor_probe(::benchmark::State& state) {
+    const executor runner;
 
     for (auto _ : state) {
         ::benchmark::DoNotOptimize(runner.is_on_worker_thread());
@@ -395,6 +400,10 @@ static void bm_executor_probe(::benchmark::State& state) {
 }
 
 BENCHMARK(bm_executor_probe)->Unit(::benchmark::kNanosecond);
+
+} // namespace
+
+// NOLINTEND(clang-analyzer-deadcode.DeadStores)
 
 } // namespace ba7lya::msgbus::bench
 

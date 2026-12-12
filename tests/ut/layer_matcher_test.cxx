@@ -18,7 +18,10 @@
 #include <utility>
 #include <vector>
 
+#include "error.hxx"
 #include "layer_matcher.hxx"
+#include "subscription.hxx"
+#include "topic.hxx"
 
 namespace ba7lya::msgbus {
 
@@ -30,6 +33,7 @@ namespace {
 [[nodiscard]]
 std::vector<std::string> spellings(const topic_path& path) {
     std::vector<std::string> out;
+    out.reserve(path.levels_.size());
     for (const auto& level : path.levels_) { out.emplace_back(level.text()); }
     return out;
 }
@@ -53,7 +57,7 @@ std::vector<subscription_id> matched_ids(const layer_matcher& matcher, std::stri
         return {};
     }
     std::vector<subscription_id> ids(matched.value().begin(), matched.value().end());
-    std::sort(ids.begin(), ids.end());
+    std::ranges::sort(ids);
     return ids;
 }
 
@@ -68,7 +72,7 @@ void expect_match(
     const layer_matcher& matcher, std::string_view topic, std::initializer_list<subscription_id> expected
 ) {
     std::vector<subscription_id> wanted(expected.begin(), expected.end());
-    std::sort(wanted.begin(), wanted.end());
+    std::ranges::sort(wanted);
     EXPECT_EQ(matched_ids(matcher, topic), wanted) << "on " << topic;
 }
 
@@ -590,10 +594,10 @@ TEST(inspection_test, collect_reports_every_pattern_and_its_ids) {
     std::vector<std::pair<std::string, std::vector<subscription_id>>> found;
     for (const auto& [path, ids] : matcher.collect()) {
         std::vector<subscription_id> sorted(ids.begin(), ids.end());
-        std::sort(sorted.begin(), sorted.end());
+        std::ranges::sort(sorted);
         found.emplace_back(path.spell(), std::move(sorted));
     }
-    std::sort(found.begin(), found.end());
+    std::ranges::sort(found);
 
     EXPECT_EQ(
         found, (std::vector<std::pair<std::string, std::vector<subscription_id>>> {

@@ -10,18 +10,16 @@
 // SPDX-License-Identifier: MIT
 
 #include <any>
-#include <cstddef>
 #include <gtest/gtest.h>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
-#include "common.hxx"
 #include "error.hxx"
+#include "handler.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
 #include "subscription.hxx"
 

@@ -12,10 +12,10 @@
 /// @copyright Copyright (c) 2026 BA7LYA
 ///
 
-#include <any>
+#include <any> // NOLINT(misc-include-cleaner): std::any is used below
 #include <ba7lya/msgbus/logger.hxx>
 #include <ba7lya/msgbus/msgbus.hxx>
-#include <cstdint>
+#include <cstdint> // NOLINT(misc-include-cleaner): std::uint64_t is used below
 
 int main() {
     ba7lya::msgbus::configure_logging(ba7lya::msgbus::log_config { .enabled_ = false });

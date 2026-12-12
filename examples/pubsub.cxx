@@ -46,7 +46,6 @@
 // a worker that is idle is a worker whose deliveries have returned.
 
 #include <any>
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -65,11 +64,14 @@
 #include "adapter.hxx"
 #include "common.hxx"
 #include "error.hxx"
+#include "handler.hxx"
 #include "logger.hxx"
 #include "message.hxx"
 #include "msgbus.hxx"
 #include "publisher.hxx"
 #include "subscriber.hxx"
+#include "subscription.hxx"
+#include "topic.hxx"
 
 namespace {
 
@@ -80,8 +82,8 @@ using namespace ba7lya::msgbus;
 /// `topic` is a `std::string_view`: naming a topic is not owning it. A component may therefore hold the
 /// text in a `std::string` member and hand the `publisher` a view of it -- the bus copies the text into
 /// each `message`, so the view only has to outlive the call that publishes it.
-constexpr std::string_view site_line1 = "site/line1";
-constexpr std::string_view site_backup = "site/backup";
+constexpr std::string_view SITE_LINE1 = "site/line1";
+constexpr std::string_view SITE_BACKUP = "site/backup";
 
 /// @brief What one delivery showed: the topic, the sender, the sender's sequence, the payload, and the
 /// thread it ran on.
@@ -102,8 +104,9 @@ struct arrival {
 /// @param many the irregular plural, for the nouns that do not take an `s`; empty means `singular + "s"`
 [[nodiscard]]
 std::string plural(std::size_t count, std::string_view singular, std::string_view many = {}) {
-    const auto noun = count == 1 ? std::string { singular }
-                                 : (many.empty() ? std::string { singular } + 's' : std::string { many });
+    std::string noun;
+    if (count == 1) { noun = singular; }
+    else { noun = many.empty() ? std::string { singular } + 's' : std::string { many }; }
     return std::to_string(count) + " " + noun;
 }
 
@@ -227,7 +230,7 @@ public:
     /// clocks sampling the same sensor.
     [[nodiscard]]
     ticker start_sampling(topic where, std::chrono::milliseconds period) {
-        return ticker([this, where = std::string(where)] { sample(where); }, period);
+        return { [this, where = std::string(where)] { sample(where); }, period };
     }
 
 private:
@@ -265,7 +268,7 @@ public:
     /// @return the running clock -- the same `ticker` `sensor_1::start_sampling` returns
     [[nodiscard]]
     ticker start_sampling(topic where, std::chrono::milliseconds period) {
-        return ticker([this, where = std::string(where)] { sample(where); }, period);
+        return { [this, where = std::string(where)] { sample(where); }, period };
     }
 
     /// @brief How many messages this sensor has stamped.

@@ -82,13 +82,13 @@ struct error {
     /// @brief Builds an error with no position.
     [[nodiscard]]
     static error make(error_code code, std::string_view text) {
-        return error { code, std::string(text), npos };
+        return error { .code_ = code, .text_ = std::string(text), .where_ = npos };
     }
 
     /// @brief Builds an error pointing at `where` within `text`.
     [[nodiscard]]
     static error make(error_code code, std::string_view text, std::size_t where) {
-        return error { code, std::string(text), where };
+        return error { .code_ = code, .text_ = std::string(text), .where_ = where };
     }
 
     /// @brief Whether two errors describe the same failure of the same text at the same place.

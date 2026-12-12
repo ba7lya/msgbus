@@ -108,7 +108,9 @@ public:
         // reachable, it says so rather than silently reissuing a live id.
         assert(next_id_ != 0 && "the subscription id counter wrapped around");
 
-        handlers_.emplace(id, registration { std::move(callback), std::move(on_error), options });
+        handlers_.emplace(
+            id, registration { .callback_ = std::move(callback), .on_error_ = std::move(on_error), .options_ = options }
+        );
         return id;
     }
 
@@ -166,7 +168,12 @@ public:
             // Both tables are read under the one lock, so they cannot disagree.
             assert(found != handlers_.end() && "the matcher and the handler table disagree");
             if (found == handlers_.end()) { continue; }
-            routes.push_back(route { id, found->second.callback_, found->second.on_error_, found->second.options_ });
+            routes.push_back(
+                route { .id_ = id,
+                        .callback_ = found->second.callback_,
+                        .on_error_ = found->second.on_error_,
+                        .options_ = found->second.options_ }
+            );
         }
         return routes;
     }

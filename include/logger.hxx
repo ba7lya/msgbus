@@ -47,7 +47,7 @@
 // covers a translation unit that includes this header without going through that target -- a
 // hand-written compile line, a tree that vendored the header -- where logging is on rather than
 // silently absent, that being the failure mode nobody would notice.
-#if !defined(BA7LYA_MSGBUS_LOG_ENABLED)
+#ifndef BA7LYA_MSGBUS_LOG_ENABLED
 #define BA7LYA_MSGBUS_LOG_ENABLED 1
 #endif
 
@@ -103,7 +103,7 @@ inline std::string payload_text(const std::any& payload) {
 }
 
 /// @brief The trace pattern: local wall clock to the millisecond, then the thread id.
-inline constexpr std::string_view log_pattern = "%Y-%m-%d %H:%M:%S.%e [%t] %v";
+inline constexpr std::string_view LOG_PATTERN = "%Y-%m-%d %H:%M:%S.%e [%t] %v";
 
 ///
 /// @brief The handle `bus_logger` and `set_logger` share: one atomic so a line and a replacement cannot
@@ -134,7 +134,7 @@ inline std::shared_ptr<spdlog::logger> bus_logger() {
 ///
 inline void set_logger(std::shared_ptr<spdlog::logger> logger) {
     if (!logger) { logger = spdlog::default_logger(); }
-    logger->set_pattern(std::string(log_pattern));
+    logger->set_pattern(std::string(LOG_PATTERN));
     logger_slot().store(std::move(logger), std::memory_order_release);
 }
 

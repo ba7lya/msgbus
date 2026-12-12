@@ -160,13 +160,15 @@ public:
     /// normal back-pressure into an exception per message.
     [[nodiscard]]
     std::exception_ptr dispatch(
-        std::span<const route> routes, const std::shared_ptr<const message>& msg, error_handler on_failure = {}
+        std::span<const route> routes, const std::shared_ptr<const message>& msg, const error_handler& on_failure = {}
     ) const;
 
     /// @brief Convenience: hands `msg` over as the shared payload a submitted closure captures.
     [[nodiscard]]
-    std::exception_ptr dispatch(std::span<const route> routes, message msg, error_handler on_failure = {}) const {
-        return dispatch(routes, std::make_shared<const message>(std::move(msg)), std::move(on_failure));
+    std::exception_ptr dispatch(
+        std::span<const route> routes, message msg, const error_handler& on_failure = {}
+    ) const {
+        return dispatch(routes, std::make_shared<const message>(std::move(msg)), on_failure);
     }
 
     /// @brief How many deliveries were refused, for diagnosis: unregistered executor, or a queue that
@@ -209,7 +211,7 @@ private:
 };
 
 inline std::exception_ptr dispatcher::dispatch(
-    std::span<const route> routes, const std::shared_ptr<const message>& msg, error_handler on_failure
+    std::span<const route> routes, const std::shared_ptr<const message>& msg, const error_handler& on_failure
 ) const {
     std::exception_ptr first;
 

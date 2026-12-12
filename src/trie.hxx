@@ -247,7 +247,7 @@ private:
         requires std::invocable<F&, T&>
     result<bool, trie_miss> update_node_at(std::span<const Level> path, F& update, std::size_t depth) {
         if (path.empty()) {
-            if (!exact_match_data_.has_value()) { return std::unexpected(trie_miss { "", depth }); }
+            if (!exact_match_data_.has_value()) { return std::unexpected(trie_miss { .level_ = "", .depth_ = depth }); }
             update(*exact_match_data_);
             if (!exact_match_data_->empty()) { return false; }
             exact_match_data_.reset();
@@ -260,7 +260,7 @@ private:
         if (current_level.kind() == level_kind::LITERAL) {
             const auto child = exact_children_.find(current_level.text());
             if (child == exact_children_.end()) {
-                return std::unexpected(trie_miss { std::string(current_level.text()), depth });
+                return std::unexpected(trie_miss { .level_ = std::string(current_level.text()), .depth_ = depth });
             }
             const auto pruned = child->second->update_node_at(rest, update, depth + 1);
             if (!pruned) { return std::unexpected(pruned.error()); }
@@ -272,7 +272,7 @@ private:
 
         if (current_level.kind() == level_kind::SINGLE_LEVEL) {
             if (!single_level_wildcard_node_) {
-                return std::unexpected(trie_miss { std::string(current_level.text()), depth });
+                return std::unexpected(trie_miss { .level_ = std::string(current_level.text()), .depth_ = depth });
             }
             const auto pruned = single_level_wildcard_node_->update_node_at(rest, update, depth + 1);
             if (!pruned) { return std::unexpected(pruned.error()); }
@@ -281,7 +281,7 @@ private:
         }
 
         if (!multi_level_wildcard_data_.has_value()) {
-            return std::unexpected(trie_miss { std::string(current_level.text()), depth });
+            return std::unexpected(trie_miss { .level_ = std::string(current_level.text()), .depth_ = depth });
         }
         update(*multi_level_wildcard_data_);
         if (!multi_level_wildcard_data_->empty()) { return false; }

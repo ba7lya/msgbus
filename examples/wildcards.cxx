@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <any>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -24,9 +25,9 @@
 #include <utility>
 #include <vector>
 
-#include "common.hxx"
 #include "error.hxx"
 #include "logger.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
 #include "subscription.hxx"
 #include "topic.hxx"
@@ -49,15 +50,15 @@ struct tally {
 /// `site/backup/device7/sensor/temperature` differs from the first in one level, which is enough to
 /// cut off every pattern that spells `line1`.
 ///
-constexpr topic topic_deep = "site/line1/device7/sensor/temperature";
-constexpr topic topic_shallow = "site/line1/device7";
-constexpr topic topic_other = "site/backup/device7/sensor/temperature";
+constexpr topic TOPIC_DEEP = "site/line1/device7/sensor/temperature";
+constexpr topic TOPIC_SHALLOW = "site/line1/device7";
+constexpr topic TOPIC_OTHER = "site/backup/device7/sensor/temperature";
 
 /// @brief Everything the three publishes carry, cycled so a line names which publish it belongs to.
-constexpr std::uint64_t readings[] { 23175, 23176, 23177 };
+constexpr std::array<std::uint64_t, 3> READINGS { 23175, 23176, 23177 };
 
 /// @brief The three topics, in the order every loop below walks them.
-constexpr topic topics[] { topic_deep, topic_shallow, topic_other };
+constexpr std::array<topic, 3> TOPICS { TOPIC_DEEP, TOPIC_SHALLOW, TOPIC_OTHER };
 
 /// @brief How many of the three topics a pattern matches, measured on a bus of its own.
 ///
@@ -71,7 +72,7 @@ std::size_t count_reach(ba7lya::msgbus::msgbus& bus, std::string_view pattern) {
     std::size_t seen = 0;
     auto id = bus.subscribe(pattern, [&seen](const ba7lya::msgbus::message&) { ++seen; });
     if (!id) { return 0; }
-    for (const auto& name : topics) { bus.publish_sync(name, std::any { readings[0] }); }
+    for (const auto& name : TOPICS) { bus.publish_sync(name, std::any { READINGS[0] }); }
     // Cancelled through the handle, which is the whole point of the handle: the probe bus is reused
     // for every pattern below, and a registration left behind would answer the next question too.
     static_cast<void>(id->cancel());
@@ -100,11 +101,11 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     //
     // Every pattern is registered before anything is published, so each publish below reaches the
     // same five subscriptions and the counts are comparable.
-    tally exact { "exact", "site/line1/device7/sensor/temperature", {} };
-    tally one_level { "one-level", "site/+/device7/sensor/temperature", {} };
-    tally rest_of_line { "rest-of-line", "site/line1/#", {} };
-    tally both { "both", "site/+/device7/#", {} };
-    tally everything { "everything", "site/#", {} };
+    tally exact { .name_ = "exact", .pattern_ = "site/line1/device7/sensor/temperature", .topics_ = {} };
+    tally one_level { .name_ = "one-level", .pattern_ = "site/+/device7/sensor/temperature", .topics_ = {} };
+    tally rest_of_line { .name_ = "rest-of-line", .pattern_ = "site/line1/#", .topics_ = {} };
+    tally both { .name_ = "both", .pattern_ = "site/+/device7/#", .topics_ = {} };
+    tally everything { .name_ = "everything", .pattern_ = "site/#", .topics_ = {} };
 
     const std::vector<std::pair<tally*, const char*>> armed {
         std::pair { &exact,        exact.pattern_.c_str()        },
@@ -138,11 +139,12 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     // A sixth pattern is deliberately invalid: `#` must end a pattern, so it cannot stand in the
     // middle of one. The grammar rejects it rather than matching nothing, which is the difference
     // between a typo the caller hears about and a subscription that silently never fires.
-    if (const auto bad = bus.subscribe("site/#/device7", [](const message&) {})) {
+    const auto rejected = bus.subscribe("site/#/device7", [](const message&) {});
+    if (rejected) {
         std::cerr << "site/#/device7 should not be a valid pattern\n";
         return 1;
     }
-    else { std::cout << "site/#/device7 rejected: " << to_string(bad.error().code_) << "\n\n"; }
+    std::cout << "site/#/device7 rejected: " << to_string(rejected.error().code_) << "\n\n";
 
     std::cout << bus.subscription_count() << " subscriptions armed\n\n";
 
@@ -152,9 +154,9 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     // matrix at the end needs no flush to be complete.
     std::cout << "--- publishes ---\n";
     for (std::size_t i = 0; i < 3; ++i) {
-        const std::any payload { readings[i] };
-        bus_log(direction::PUBLISH_SYNC, topics[i], payload);
-        bus.publish_sync(topics[i], payload);
+        const std::any payload { READINGS[i] };
+        bus_log(direction::PUBLISH_SYNC, TOPICS[i], payload);
+        bus.publish_sync(TOPICS[i], payload);
         std::cout << '\n';
     }
 
@@ -169,9 +171,8 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     std::size_t total = 0;
     for (const auto& [subscriber, pattern] : armed) {
         std::cout << "  " << subscriber->pattern_ << '\n';
-        for (const auto& name : topics) {
-            const auto heard
-                = std::find(subscriber->topics_.begin(), subscriber->topics_.end(), name) != subscriber->topics_.end();
+        for (const auto& name : TOPICS) {
+            const auto heard = std::ranges::find(subscriber->topics_, name) != subscriber->topics_.end();
             std::cout << "    " << (heard ? "hit " : "  - ") << "  " << name << '\n';
         }
         std::cout << "    " << subscriber->topics_.size() << " deliveries\n";

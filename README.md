@@ -259,8 +259,8 @@ precompiled. Thread sanitizer runs with the dependencies uninstrumented — the 
   entry also installs the package into a prefix, builds `tests/consumer/` against it, runs it, and
   compiles every public header on its own.
 - `clang-format` and `clang-tidy` — lint over `include src tests examples benchmark`, pinned to LLVM 23.
-  clang-tidy reports every check group and fails the job on `bugprone`, `cert` or `concurrency`, whose
-  baseline is empty; the style groups remain report-only until theirs is worked down.
+  clang-tidy's baseline is empty: every check the configuration enables reports nothing, so the job fails
+  on any warning. A deliberate exception carries a `NOLINT` with its reason.
 
 Dependencies come from vcpkg, pinned by `VCPKG_COMMIT`; the vcpkg submodule is never checked out, since
 `vcpkg.json`'s `builtin-baseline` already pins every port version. The two must name the same commit, and

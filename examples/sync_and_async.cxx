@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <any>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -54,10 +55,12 @@
 #include <vector>
 
 #include "common.hxx"
-#include "error.hxx"
+#include "handler.hxx"
 #include "logger.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
 #include "subscription.hxx"
+#include "topic.hxx"
 
 namespace {
 
@@ -68,17 +71,17 @@ using namespace ba7lya::msgbus;
 /// Overlap would be legal and useless: `resolve` returns one delivery per matching subscription, so a
 /// reading reachable by two readers would make every count below a question about the matcher rather
 /// than about the entry points. Four topics, four subscriptions, one delivery each.
-constexpr topic topic_readings = "demo/readings";
-constexpr topic topic_gate = "demo/gate";
-constexpr topic topic_throwing = "demo/throwing";
-constexpr topic topic_caught = "demo/caught";
+constexpr topic TOPIC_READINGS = "demo/readings";
+constexpr topic TOPIC_GATE = "demo/gate";
+constexpr topic TOPIC_THROWING = "demo/throwing";
+constexpr topic TOPIC_CAUGHT = "demo/caught";
 
 /// @brief The asynchronous backlog, queued behind the gated message and routed in this order.
-constexpr std::uint64_t backlog[] { 100U, 101U, 102U };
+constexpr std::array<std::uint64_t, 3> BACKLOG { 100U, 101U, 102U };
 
 /// @brief The synchronous reading, published while the worker is parked and delivered before any of
 /// the backlog. It is last in the source and first in the ledger, which is the whole point.
-constexpr std::uint64_t cutting_in = 200U;
+constexpr std::uint64_t CUTTING_IN = 200U;
 
 /// @brief What the reader was handed, and on which thread, in the order it was handed over.
 ///
@@ -93,7 +96,7 @@ constexpr std::uint64_t cutting_in = 200U;
 struct ledger {
     /// @brief Records one delivery and the thread that made it.
     void record(std::uint64_t reading) {
-        const std::lock_guard lock(mutex_);
+        const std::scoped_lock lock(mutex_);
         order_.push_back(reading);
         threads_.push_back(std::this_thread::get_id());
     }
@@ -101,21 +104,21 @@ struct ledger {
     /// @brief The readings recorded so far, copied out under the lock.
     [[nodiscard]]
     std::vector<std::uint64_t> order() const {
-        const std::lock_guard lock(mutex_);
+        const std::scoped_lock lock(mutex_);
         return order_;
     }
 
     /// @brief The thread each reading was recorded on, copied out under the lock.
     [[nodiscard]]
     std::vector<std::thread::id> threads() const {
-        const std::lock_guard lock(mutex_);
+        const std::scoped_lock lock(mutex_);
         return threads_;
     }
 
     /// @brief How many readings have been recorded.
     [[nodiscard]]
     std::size_t size() const {
-        const std::lock_guard lock(mutex_);
+        const std::scoped_lock lock(mutex_);
         return order_.size();
     }
 
@@ -176,11 +179,11 @@ bool run_sequence(msgbus& bus, ledger& reader) {
     std::binary_semaphore entered { 0 };
     std::binary_semaphore gate { 0 };
 
-    const auto gated = bus.subscribe(topic_gate, [&entered, &gate](const message&) {
+    const auto gated = bus.subscribe(TOPIC_GATE, [&entered, &gate](const message&) {
         entered.release();
         gate.acquire();
     });
-    const auto readings = bus.subscribe(topic_readings, [&reader](const message& msg) {
+    const auto readings = bus.subscribe(TOPIC_READINGS, [&reader](const message& msg) {
         reader.record(std::any_cast<std::uint64_t>(msg.payload_));
     });
     // Nothing is parked yet, so returning here leaves no one waiting.
@@ -190,14 +193,14 @@ bool run_sequence(msgbus& bus, ledger& reader) {
     {
         const gate_latch open_at_scope_end { gate };
 
-        queued = bus.publish_async(topic_gate, std::any { std::uint64_t { 0 } }) == publish_status::ACCEPTED;
+        queued = bus.publish_async(TOPIC_GATE, std::any { std::uint64_t { 0 } }) == publish_status::ACCEPTED;
         if (queued) { entered.acquire(); }
 
-        for (const auto reading : backlog) {
+        for (const auto reading : BACKLOG) {
             if (!queued) { break; }
-            queued = bus.publish_async(topic_readings, std::any { reading }) == publish_status::ACCEPTED;
+            queued = bus.publish_async(TOPIC_READINGS, std::any { reading }) == publish_status::ACCEPTED;
         }
-        if (queued) { bus.publish_sync(topic_readings, std::any { cutting_in }); }
+        if (queued) { bus.publish_sync(TOPIC_READINGS, std::any { CUTTING_IN }); }
     }
 
     // The flush comes **before** `entered`, `gate` and the two handles go out of scope, and that order
@@ -230,7 +233,7 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
 
     // The sink is the only setting this example names, so the one-argument overload keeps the queue
     // bound and the back-pressure policy at their defaults rather than restating them.
-    msgbus bus { [&sink_calls](std::exception_ptr) { sink_calls.fetch_add(1, std::memory_order_relaxed); } };
+    msgbus bus { [&sink_calls](const std::exception_ptr&) { sink_calls.fetch_add(1, std::memory_order_relaxed); } };
 
     // Declared **after** the bus, so they are destroyed **before** it: every subscription is cancelled
     // while the bus is still running, and the drain the destructor does finds nothing armed. The other
@@ -257,7 +260,7 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     };
 
     const auto all_armed
-        = arm(topic_gate,
+        = arm(TOPIC_GATE,
               [&entered, &gate](const message&) {
                   // Parks the routing worker until the gate opens. `entered` tells
                   // this thread the worker is here, which is what makes everything
@@ -266,15 +269,15 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
                   entered.release();
                   gate.acquire();
               })
-       && arm(topic_readings,
+       && arm(TOPIC_READINGS,
               [&reader](const message& msg) {
                   reader.record(std::any_cast<std::uint64_t>(msg.payload_));
                   bus_log(direction::SUBSCRIBE, msg.topic_, msg.payload_, "reader");
               })
-       && arm(topic_throwing, [](const message&) { throw std::runtime_error("the handler failed"); })
+       && arm(TOPIC_THROWING, [](const message&) { throw std::runtime_error("the handler failed"); })
        && arm(
-              topic_caught, [](const message&) { throw std::runtime_error("the handler failed"); },
-              [&handled](const message&, std::exception_ptr) { handled.fetch_add(1, std::memory_order_relaxed); }
+              TOPIC_CAUGHT, [](const message&) { throw std::runtime_error("the handler failed"); },
+              [&handled](const message&, const std::exception_ptr&) { handled.fetch_add(1, std::memory_order_relaxed); }
        );
     if (!all_armed) {
         std::cerr << "a subscription was rejected\n";
@@ -295,8 +298,8 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
 
         std::cout << "--- block the routing worker ---\n";
         const std::any marker { std::uint64_t { 0 } };
-        const auto gated_status = bus.publish_async(topic_gate, marker);
-        bus_log(direction::PUBLISH_ASYNC, topic_gate, marker);
+        const auto gated_status = bus.publish_async(TOPIC_GATE, marker);
+        bus_log(direction::PUBLISH_ASYNC, TOPIC_GATE, marker);
         ++async_published;
         if (gated_status != publish_status::ACCEPTED) {
             std::cerr << "  the bus refused the message\n";
@@ -307,10 +310,10 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
                   << "  routed so far: " << bus.routed() << " -- the worker has not finished the message it holds\n\n";
 
         std::cout << "--- an async backlog the worker cannot reach ---\n";
-        for (const auto reading : backlog) {
+        for (const auto reading : BACKLOG) {
             const std::any payload { reading };
-            const auto outcome = bus.publish_async(topic_readings, payload);
-            bus_log(direction::PUBLISH_ASYNC, topic_readings, payload);
+            const auto outcome = bus.publish_async(TOPIC_READINGS, payload);
+            bus_log(direction::PUBLISH_ASYNC, TOPIC_READINGS, payload);
             ++async_published;
             if (outcome != publish_status::ACCEPTED) {
                 std::cerr << "  the bus refused " << reading << '\n';
@@ -321,9 +324,9 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
                   << ", because the worker is still parked and nothing has been routed\n\n";
 
         std::cout << "--- a sync publish cuts in front of it ---\n";
-        const std::any cutting { cutting_in };
-        bus_log(direction::PUBLISH_SYNC, topic_readings, cutting);
-        bus.publish_sync(topic_readings, cutting);
+        const std::any cutting { CUTTING_IN };
+        bus_log(direction::PUBLISH_SYNC, TOPIC_READINGS, cutting);
+        bus.publish_sync(TOPIC_READINGS, cutting);
         ++sync_published;
         const auto parked = reader.order();
         std::cout << "  publish_sync did not join the worker's queue: it routed here, on this thread\n"
@@ -365,8 +368,8 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     std::size_t expected_routed = 0;
     const auto routed_before_failures = bus.routed();
     try {
-        bus_log(direction::PUBLISH_SYNC, topic_throwing, failing);
-        bus.publish_sync(topic_throwing, failing);
+        bus_log(direction::PUBLISH_SYNC, TOPIC_THROWING, failing);
+        bus.publish_sync(TOPIC_THROWING, failing);
     }
     catch (const std::runtime_error& failure) {
         caught = true;
@@ -378,8 +381,8 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     // catches whatever escapes one and hands it to the bus's own sink, which is the `on_exception`
     // role built at the top. That sink is the channel for a failure with no caller left, and this is
     // the only publish here that reaches it.
-    const auto throwing_status = bus.publish_async(topic_throwing, failing);
-    bus_log(direction::PUBLISH_ASYNC, topic_throwing, failing);
+    const auto throwing_status = bus.publish_async(TOPIC_THROWING, failing);
+    bus_log(direction::PUBLISH_ASYNC, TOPIC_THROWING, failing);
     ++async_published;
     if (throwing_status != publish_status::ACCEPTED) {
         std::cerr << "  the bus refused the message\n";
@@ -389,14 +392,14 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
     // A subscriber that supplies its own `error_handler` keeps the failure to itself on either path:
     // `deliver` calls it and returns null, so nothing propagates to a publisher, the bus's
     // sink is not reached either, and the message counts as routed like any other.
-    for (const auto& name : { topic_caught }) {
+    for (const auto& name : { TOPIC_CAUGHT }) {
         bus_log(direction::PUBLISH_SYNC, name, failing);
         bus.publish_sync(name, failing);
         ++sync_published;
         ++expected_routed;
     }
-    const auto caught_status = bus.publish_async(topic_caught, failing);
-    bus_log(direction::PUBLISH_ASYNC, topic_caught, failing);
+    const auto caught_status = bus.publish_async(TOPIC_CAUGHT, failing);
+    bus_log(direction::PUBLISH_ASYNC, TOPIC_CAUGHT, failing);
     ++async_published;
     ++expected_routed;
     if (caught_status != publish_status::ACCEPTED) {
@@ -442,7 +445,7 @@ int main() { // NOLINT(bugprone-exception-escape): an example lets a failure ter
 
     require(!order.empty() && order.size() == 4, "four deliveries were recorded, so nothing below is vacuous");
     require(
-        order == std::vector<std::uint64_t> { cutting_in, backlog[0], backlog[1], backlog[2] },
+        order == std::vector<std::uint64_t> { CUTTING_IN, BACKLOG[0], BACKLOG[1], BACKLOG[2] },
         "the synchronous publish arrived first, then the backlog in the order it was queued"
     );
     require(threads.size() == order.size(), "there is one thread id per delivery");

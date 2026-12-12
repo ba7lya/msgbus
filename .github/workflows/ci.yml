@@ -464,16 +464,13 @@ jobs:
             -header-filter '.*/(include|src|tests|examples|benchmark)/.*' \
             2>&1 | tee clang-tidy.log
 
-      # Gate on the groups whose baseline is empty: `bugprone`, `cert`, `concurrency`. The remaining
-      # groups still carry a style baseline too large to hold at zero yet -- `modernize-use-trailing-return-type`
-      # alone is hundreds of findings -- so they stay report-only until that is worked down. A finding in a
-      # gated group fails the job; clang-analyzer is deliberately not in the list, because its runtime on
-      # this tree is what the nightly can afford, not a push-triggered run.
+      # Gate on every check the configuration enables. The baseline is empty now, so a warning is a
+      # regression: the step fails on the first one and the artifact carries the rest.
       - name: clang-tidy gate
         run: |
           set -euo pipefail
-          if grep -nE '\[(bugprone|cert|concurrency)-[a-z0-9._-]+\]' clang-tidy.log; then
-            echo "::error::clang-tidy reported a finding in a gated group (bugprone, cert, concurrency)"
+          if grep -nE 'warning:' clang-tidy.log; then
+            echo "::error::clang-tidy reported a finding; the baseline is empty, so this is a regression"
             exit 1
           fi
 

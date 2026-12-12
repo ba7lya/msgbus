@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <initializer_list>
 #include <mutex>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,9 +30,11 @@
 #include "common.hxx"
 #include "delivery.hxx"
 #include "error.hxx"
-#include "layer_matcher.hxx"
+#include "handler.hxx"
+#include "message.hxx"
 #include "router.hxx"
 #include "subscription.hxx"
+#include "topic.hxx"
 
 namespace ba7lya::msgbus {
 
@@ -118,8 +121,8 @@ public:
 
     /// @brief Cancels every subscription still held, in reverse order of registration.
     ~registrations() {
-        for (auto id = ids_.rbegin(); id != ids_.rend(); ++id) {
-            static_cast<void>(bus_ != nullptr && bus_->unsubscribe(*id));
+        for (const unsigned long long id : std::views::reverse(ids_)) {
+            static_cast<void>(bus_ != nullptr && bus_->unsubscribe(id));
         }
     }
 
@@ -189,13 +192,13 @@ std::exception_ptr publish(const router& bus, topic name) {
         return nullptr;
     }
     const auto routes = bus.resolve(parsed.value().levels());
-    return deliver_all(routes, message { std::move(name), {}, {} });
+    return deliver_all(routes, message { name, {}, {} });
 }
 
 /// @brief A message-carrier for the cases that assert on the payload the handler saw.
 [[nodiscard]]
 message make_message(topic name, std::string_view payload) {
-    return message { std::move(name), std::string(payload), {} };
+    return message { name, std::string(payload), {} };
 }
 
 // --- registration and ids --------------------------------------------------------------------------
@@ -594,7 +597,10 @@ TEST(router_test, dispatch_options_travel_with_the_delivery) {
     router bus;
     registrations armed;
     constexpr std::uint64_t PORT_EXECUTOR = 7;
-    armed.add(bus, "device/#", [](const message&) {}, dispatch_options { PORT_EXECUTOR, back_pressure::DROP_NEW });
+    armed.add(
+        bus, "device/#", [](const message&) {},
+        dispatch_options { .executor_ = PORT_EXECUTOR, .policy_ = back_pressure::DROP_NEW }
+    );
 
     const auto parsed = parse_topic("device/room1/temp");
     ASSERT_TRUE(parsed.has_value());

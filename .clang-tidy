@@ -12,15 +12,44 @@ Checks: >
   clang-analyzer-*,
   concurrency-*,
   cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-avoid-magic-numbers,
   misc-*,
+  -misc-no-recursion,
   modernize-*,
+  -modernize-use-trailing-return-type,
   performance-*,
+  -performance-enum-size,
   portability-*,
-  readability-*
+  -portability-avoid-pragma-once,
+  readability-*,
+  -readability-function-cognitive-complexity,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-uppercase-literal-suffix,
+  -readability-named-parameter,
+  -readability-use-anyofallof
 
-# The suite reports; it does not gate. A whole check group can surface a large backlog at once
-# (see the identifier-naming note below), and failing the build on that backlog would block every
-# unrelated change.
+# `modernize-use-trailing-return-type` is excluded in `Checks`, not as a CheckOptions entry: trailing
+# return types are not the style this project writes, and a CheckOptions key cannot switch a check off.
+# `portability-avoid-pragma-once` wants include guards where every supported compiler implements
+# `#pragma once`. `readability-identifier-length` cannot be satisfied by a bus API whose natural names are
+# `id`, `msg` and `bus`, and `readability-uppercase-literal-suffix` disagrees with the lowercase `1u` the
+# codebase already writes.
+#
+# The rest are excluded because the check contradicts a documented design choice rather than finding a
+# defect: components hold `msgbus&` on purpose; the hot paths index containers whose size the code has
+# already established, and `.at()` would add checks the design rejects; the trie and the router recurse over
+# a structure whose depth is the topic's level count; the dispatcher's fan-out is branchy by necessity, and
+# the threshold would move the branching into helpers without removing it; an enum's underlying type is an
+# ABI choice this library does not make prematurely; the fan-out loops carry side effects a predicate
+# cannot express; and the cases assert on literal values, which is the point of a case -- naming each one
+# would restate the value without adding meaning.
+
+# The suite reports every finding to the log; CI's gate fails the job on any of them, now that the
+# baseline is empty. Keeping WarningsAsErrors empty keeps the log a complete record rather than one error.
 WarningsAsErrors: ''
 
 # Only this repository's own headers are ours to fix; third-party headers are never reported.
@@ -57,17 +86,18 @@ CheckOptions:
     value: lower_case
   - key: readability-identifier-naming.ConstexprVariableCase
     value: UPPER_CASE
+  # `error::npos` models `std::string::npos`, which is lowercase by convention and by decades of use.
+  - key: readability-identifier-naming.ConstexprVariableIgnoredRegexp
+    value: '^npos$'
   - key: readability-identifier-naming.GlobalConstantCase
     value: UPPER_CASE
 
-  # Trailing return types are not the style this project writes; the check is disabled rather than
-  # rewriting every signature into a form the rest of the codebase does not use.
-  - key: modernize-use-trailing-return-type
-    value: 'false'
   # An unnamed parameter is the idiomatic way to mark an intentionally unused argument.
   - key: misc-unused-parameters.StrictMode
     value: 'false'
   # The error and subscriber structs expose their fields as public data members on purpose: they are
   # plain data carriers, and accessors would only restate the field name.
   - key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
+    value: 'true'
+  - key: cppcoreguidelines-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
     value: 'true'

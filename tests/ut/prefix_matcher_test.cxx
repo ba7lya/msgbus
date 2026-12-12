@@ -9,7 +9,6 @@
 // SPDX-License-Identifier: MIT
 
 #include <algorithm>
-#include <cstddef>
 #include <expected>
 #include <gtest/gtest.h>
 #include <initializer_list>
@@ -18,8 +17,10 @@
 #include <utility>
 #include <vector>
 
+#include "error.hxx"
 #include "matcher.hxx"
 #include "prefix_matcher.hxx"
+#include "subscription.hxx"
 #include "topic.hxx"
 
 namespace ba7lya::msgbus {
@@ -37,7 +38,7 @@ std::vector<subscription_id> matched_ids(const prefix_matcher& matcher, std::str
         return {};
     }
     std::vector<subscription_id> ids(matched.value().begin(), matched.value().end());
-    std::sort(ids.begin(), ids.end());
+    std::ranges::sort(ids);
     return ids;
 }
 
@@ -52,7 +53,7 @@ void expect_match(
     const prefix_matcher& matcher, std::string_view topic, std::initializer_list<subscription_id> expected
 ) {
     std::vector<subscription_id> wanted(expected.begin(), expected.end());
-    std::sort(wanted.begin(), wanted.end());
+    std::ranges::sort(wanted);
     EXPECT_EQ(matched_ids(matcher, topic), wanted) << "on " << topic;
 }
 
@@ -317,10 +318,10 @@ TEST(prefix_inspection_test, collect_reports_every_prefix_and_its_ids) {
     std::vector<std::pair<std::string, std::vector<subscription_id>>> found;
     for (const auto& [path, ids] : matcher.collect()) {
         std::vector<subscription_id> sorted(ids.begin(), ids.end());
-        std::sort(sorted.begin(), sorted.end());
+        std::ranges::sort(sorted);
         found.emplace_back(path.spell(), std::move(sorted));
     }
-    std::sort(found.begin(), found.end());
+    std::ranges::sort(found);
 
     EXPECT_EQ(
         found, (std::vector<std::pair<std::string, std::vector<subscription_id>>> {

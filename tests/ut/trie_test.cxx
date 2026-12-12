@@ -16,10 +16,13 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "error.hxx"
+#include "topic.hxx"
 #include "trie.hxx"
 
 namespace ba7lya::msgbus {
@@ -50,17 +53,17 @@ struct probe_level {
 
     [[nodiscard]]
     static probe_level literal(std::string_view text) {
-        return probe_level { level_kind::LITERAL, std::string(text) };
+        return probe_level { .kind_ = level_kind::LITERAL, .text_ = std::string(text) };
     }
 
     [[nodiscard]]
     static probe_level single_level() {
-        return probe_level { level_kind::SINGLE_LEVEL, "+" };
+        return probe_level { .kind_ = level_kind::SINGLE_LEVEL, .text_ = "+" };
     }
 
     [[nodiscard]]
     static probe_level multi_level() {
-        return probe_level { level_kind::MULTI_LEVEL, "#" };
+        return probe_level { .kind_ = level_kind::MULTI_LEVEL, .text_ = "#" };
     }
 
     friend bool operator==(const probe_level&, const probe_level&) = default;
@@ -143,10 +146,10 @@ protected:
                 spelling += level.text();
             }
             std::vector<int> ids(payload->begin(), payload->end());
-            std::sort(ids.begin(), ids.end());
+            std::ranges::sort(ids);
             out.emplace_back(std::move(spelling), std::move(ids));
         }
-        std::sort(out.begin(), out.end());
+        std::ranges::sort(out);
         return out;
     }
 

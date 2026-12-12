@@ -10,6 +10,7 @@
 ///
 // SPDX-License-Identifier: MIT
 
+#include <algorithm>
 #include <any>
 #include <atomic>
 #include <chrono>
@@ -19,21 +20,21 @@
 #include <exception>
 #include <gtest/gtest.h>
 #include <initializer_list>
-#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "common.hxx"
 #include "dispatcher.hxx"
 #include "error.hxx"
-#include "executor.hxx"
+#include "handler.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
-#include "prefix_matcher.hxx"
 #include "subscription.hxx"
 #include "topic.hxx"
 
@@ -49,8 +50,8 @@ namespace {
 /// point of `dispatch_options`, and the only honest witness of it is the handler's own observation.
 ///
 struct receipt {
-    std::string tag;
-    std::thread::id thread;
+    std::string tag_;
+    std::thread::id thread_;
 };
 
 ///
@@ -66,7 +67,9 @@ public:
     handler callback(std::string_view tag = {}) {
         return [this, tag](const message& msg) {
             const std::scoped_lock guard(mutex_);
-            received_.push_back(receipt { tag.empty() ? msg.topic_ : std::string(tag), std::this_thread::get_id() });
+            received_.push_back(
+                receipt { .tag_ = tag.empty() ? msg.topic_ : std::string(tag), .thread_ = std::this_thread::get_id() }
+            );
         };
     }
 
@@ -81,7 +84,7 @@ public:
     [[nodiscard]]
     bool received_only(std::string_view tag) const {
         const std::scoped_lock guard(mutex_);
-        return received_.size() == 1 && received_.front().tag == tag;
+        return received_.size() == 1 && received_.front().tag_ == tag;
     }
 
     /// @brief Everything it received, as a sorted list of tags — delivery order is unspecified.
@@ -90,7 +93,7 @@ public:
         const std::scoped_lock guard(mutex_);
         std::vector<std::string> out;
         out.reserve(received_.size());
-        for (const auto& entry : received_) { out.push_back(entry.tag); }
+        for (const auto& entry : received_) { out.push_back(entry.tag_); }
         std::ranges::sort(out);
         return out;
     }
@@ -99,7 +102,7 @@ public:
     [[nodiscard]]
     std::thread::id thread_of_first() const {
         const std::scoped_lock guard(mutex_);
-        return received_.empty() ? std::thread::id {} : received_.front().thread;
+        return received_.empty() ? std::thread::id {} : received_.front().thread_;
     }
 
     /// @brief Whether every delivery so far ran on one thread, and that thread is not `other`.
@@ -108,7 +111,7 @@ public:
         const std::scoped_lock guard(mutex_);
         if (received_.empty()) { return false; }
         for (const auto& entry : received_) {
-            if (entry.thread != received_.front().thread || entry.thread == other) { return false; }
+            if (entry.thread_ != received_.front().thread_ || entry.thread_ == other) { return false; }
         }
         return true;
     }
@@ -200,8 +203,8 @@ void sink(const auto&... unused) { ((void)unused, ...); }
 [[nodiscard]]
 message make_message(topic name, int payload = 0, std::string source = {}, std::uint64_t seq = 0) {
     return message {
-        std::move(name), std::any { payload },
-          message_meta { {}, seq, std::move(source) }
+        name, std::any { payload },
+          message_meta { .stamp_ = {}, .seq_ = seq, .source_ = std::move(source) }
     };
 }
 
@@ -299,7 +302,7 @@ TEST(msgbus_test, add_executor_reports_a_taken_id_without_disturbing_the_holder)
     recorder received;
 
     ASSERT_TRUE(bus.add_executor(7));
-    armed.add(bus, "a/b", received.callback(), dispatch_options { 7 });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = 7 });
 
     EXPECT_FALSE(bus.add_executor(7)) << "re-registering must be refused, not silently replace";
 
@@ -550,7 +553,7 @@ TEST(msgbus_test, publish_async_returns_before_the_handler_has_run) {
             g.hold();
             ran = true;
         },
-        dispatch_options { msgbus::ROUTER }
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED);
@@ -567,7 +570,7 @@ TEST(msgbus_test, publish_async_routes_the_message_on_the_routing_worker) {
     msgbus bus;
     registrations armed;
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED);
     EXPECT_TRUE(bus.flush(std::chrono::milliseconds { 2000 }));
@@ -657,7 +660,7 @@ TEST(msgbus_test, publish_async_rejects_when_the_routing_queue_is_full_under_dro
             g.hold();
             ++ran;
         },
-        dispatch_options { msgbus::ROUTER }
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED); // the worker takes it
@@ -689,9 +692,9 @@ TEST(msgbus_test, publish_async_evicts_the_oldest_message_under_drop_oldest) {
             g.hold();
             record(msg);
         },
-        dispatch_options { msgbus::ROUTER }
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
-    armed.add(bus, "a/b", record, dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", record, dispatch_options { .executor_ = msgbus::ROUTER });
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED);
     g.wait_entered();
@@ -721,7 +724,7 @@ TEST(msgbus_test, publish_async_under_block_never_rejects_a_full_queue) {
             g.hold();
             ++ran;
         },
-        dispatch_options { msgbus::ROUTER }
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED);
@@ -759,7 +762,7 @@ TEST(msgbus_test, publish_async_from_the_routing_worker_is_rejected_when_the_que
             g.hold();
             nested = bus.publish_async("a/b", std::any { 9 });
         },
-        dispatch_options { msgbus::ROUTER }
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED); // the worker takes it
@@ -785,7 +788,7 @@ TEST(msgbus_test, flush_waits_until_the_queued_message_has_been_routed) {
     msgbus bus;
     registrations armed;
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
 
     for (int i = 0; i < 64; ++i) { EXPECT_EQ(bus.publish_async("a/b", std::any { i }), publish_status::ACCEPTED); }
     EXPECT_TRUE(bus.flush(std::chrono::milliseconds { 5000 }));
@@ -810,7 +813,7 @@ TEST(msgbus_test, flush_does_not_wait_for_an_executor_thread) {
             g.hold();
             received.callback()(msg);
         },
-        dispatch_options { 7 }
+        dispatch_options { .executor_ = 7 }
     );
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED);
@@ -832,8 +835,8 @@ TEST(msgbus_test, flush_from_the_routing_worker_throws) {
     std::exception_ptr failure;
     std::atomic<bool> reported { false };
     armed.add(
-        bus, "a/b", [&](const message&) { sink(bus.flush()); }, dispatch_options { msgbus::ROUTER },
-        [&](const message&, std::exception_ptr cause) {
+        bus, "a/b", [&](const message&) { sink(bus.flush()); }, dispatch_options { .executor_ = msgbus::ROUTER },
+        [&](const message&, const std::exception_ptr& cause) {
             failure = cause;
             // The runner was polling `reported` when the handler thread wrote it, so the flag has to be
             // atomic — and it is what tells the reader below that `failure` is safe to read at all.
@@ -864,8 +867,8 @@ TEST(msgbus_test, a_handler_named_by_dispatch_options_runs_on_that_executors_thr
     ASSERT_TRUE(bus.add_executor(7));
     recorder on_executor;
     recorder on_router;
-    armed.add(bus, "a/#", on_executor.callback("executor"), dispatch_options { 7 });
-    armed.add(bus, "a/#", on_router.callback("router"), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/#", on_executor.callback("executor"), dispatch_options { .executor_ = 7 });
+    armed.add(bus, "a/#", on_router.callback("router"), dispatch_options { .executor_ = msgbus::ROUTER });
 
     bus.publish_sync("a/b", std::any { 1 });
     EXPECT_TRUE(bus.drain_executor(7));
@@ -885,7 +888,7 @@ TEST(msgbus_test, every_delivery_to_one_executor_runs_on_one_thread) {
     registrations armed;
     ASSERT_TRUE(bus.add_executor(7));
     recorder received;
-    armed.add(bus, "a/#", received.callback(), dispatch_options { 7 });
+    armed.add(bus, "a/#", received.callback(), dispatch_options { .executor_ = 7 });
 
     for (int i = 0; i < 32; ++i) { bus.publish_sync("a/b", std::any { i }); }
     EXPECT_TRUE(bus.drain_executor(7));
@@ -907,7 +910,7 @@ TEST(msgbus_test, publish_sync_does_not_wait_for_an_executor_bound_delivery) {
             g.hold();
             ran = true;
         },
-        dispatch_options { 7 }
+        dispatch_options { .executor_ = 7 }
     );
 
     bus.publish_sync("a/b", std::any { 1 });
@@ -925,7 +928,7 @@ TEST(msgbus_test, a_subscription_naming_an_unregistered_executor_is_dropped_and_
     msgbus bus(log.sink());
     registrations armed;
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { 42 });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = 42 });
 
     bus.publish_sync("a/b", std::any { 1 });
 
@@ -940,7 +943,7 @@ TEST(msgbus_test, removing_an_executor_makes_its_subscriptions_undeliverable) {
     registrations armed;
     ASSERT_TRUE(bus.add_executor(7));
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { 7 });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = 7 });
     ASSERT_TRUE(bus.remove_executor(7));
 
     bus.publish_sync("a/b", std::any { 1 });
@@ -957,8 +960,8 @@ TEST(msgbus_test, one_topic_can_reach_an_inline_and_an_executor_bound_subscriber
     recorder executor_sub;
     recorder worker_sub;
     armed.add(bus, "a/b", inline_sub.callback("inline"));
-    armed.add(bus, "a/b", executor_sub.callback("executor"), dispatch_options { 7 });
-    armed.add(bus, "a/b", worker_sub.callback("worker"), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", executor_sub.callback("executor"), dispatch_options { .executor_ = 7 });
+    armed.add(bus, "a/b", worker_sub.callback("worker"), dispatch_options { .executor_ = msgbus::ROUTER });
 
     bus.publish_sync("a/b", std::any { 1 });
 
@@ -988,7 +991,7 @@ TEST(msgbus_test, a_synchronous_failure_with_an_error_handler_is_consumed_there)
     std::size_t count = 0;
     armed.add(
         bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, {},
-        [&](const message& msg, std::exception_ptr cause) {
+        [&](const message& msg, const std::exception_ptr& cause) {
             const std::scoped_lock guard(mutex);
             ++count;
             EXPECT_EQ(msg.topic_, "boom");
@@ -1022,7 +1025,8 @@ TEST(msgbus_test, an_asynchronous_failure_with_no_error_handler_reaches_the_erro
     msgbus bus(log.sink());
     registrations armed;
     armed.add(
-        bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { msgbus::ROUTER }
+        bus, "boom", [](const message&) { throw std::runtime_error("bang"); },
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
 
     EXPECT_EQ(bus.publish_async("boom", std::any { 1 }), publish_status::ACCEPTED);
@@ -1037,7 +1041,9 @@ TEST(msgbus_test, an_asynchronous_failure_on_an_executor_thread_reaches_the_erro
     msgbus bus(log.sink());
     registrations armed;
     ASSERT_TRUE(bus.add_executor(7));
-    armed.add(bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { 7 });
+    armed.add(
+        bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { .executor_ = 7 }
+    );
 
     EXPECT_EQ(bus.publish_async("boom", std::any { 1 }), publish_status::ACCEPTED);
     EXPECT_TRUE(bus.flush(std::chrono::milliseconds { 2000 }));
@@ -1053,8 +1059,8 @@ TEST(msgbus_test, an_executor_bound_failure_goes_to_its_own_error_handler_not_th
     ASSERT_TRUE(bus.add_executor(7));
     std::atomic<int> handled { 0 };
     armed.add(
-        bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { 7 },
-        [&](const message&, std::exception_ptr) { ++handled; }
+        bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { .executor_ = 7 },
+        [&](const message&, const std::exception_ptr&) { ++handled; }
     );
 
     bus.publish_sync("boom", std::any { 1 });
@@ -1068,13 +1074,14 @@ TEST(msgbus_test, an_executor_bound_failure_goes_to_its_own_error_handler_not_th
 TEST(msgbus_test, an_error_sink_that_throws_does_not_take_the_worker_down) {
     // Real threads: the sink is user code called from a worker; a throwing sink would otherwise unwind
     // into a thread function and terminate the process.
-    msgbus bus([](std::exception_ptr) { throw std::logic_error("sink failed"); });
+    msgbus bus([](const std::exception_ptr&) { throw std::logic_error("sink failed"); });
     registrations armed;
     armed.add(
-        bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { msgbus::ROUTER }
+        bus, "boom", [](const message&) { throw std::runtime_error("bang"); },
+        dispatch_options { .executor_ = msgbus::ROUTER }
     );
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
 
     EXPECT_EQ(bus.publish_async("boom", std::any { 1 }), publish_status::ACCEPTED);
     EXPECT_TRUE(bus.flush(std::chrono::milliseconds { 2000 }));
@@ -1089,8 +1096,10 @@ TEST(msgbus_test, the_error_sink_is_isolated_from_a_failure_it_cannot_handle) {
     msgbus bus(log.sink());
     registrations armed;
     ASSERT_TRUE(bus.add_executor(7));
-    armed.add(bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { 7 });
-    armed.add(bus, "unmapped", [](const message&) {}, dispatch_options { 42 });
+    armed.add(
+        bus, "boom", [](const message&) { throw std::runtime_error("bang"); }, dispatch_options { .executor_ = 7 }
+    );
+    armed.add(bus, "unmapped", [](const message&) {}, dispatch_options { .executor_ = 42 });
 
     bus.publish_sync("unmapped", std::any { 1 });
     EXPECT_EQ(bus.dropped(), 1u) << "an unregistered executor is reported, not thrown";
@@ -1107,7 +1116,7 @@ TEST(msgbus_test, routed_counts_every_message_the_worker_finished) {
     msgbus bus;
     registrations armed;
     recorder received;
-    armed.add(bus, "a/#", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/#", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
 
     for (int i = 0; i < 100; ++i) { EXPECT_EQ(bus.publish_async("a/b", std::any { i }), publish_status::ACCEPTED); }
     EXPECT_TRUE(bus.flush(std::chrono::milliseconds { 5000 }));
@@ -1169,9 +1178,9 @@ TEST(msgbus_test, a_cancelled_subscription_does_not_see_a_message_queued_before_
     msgbus bus;
     registrations armed;
     gate g;
-    armed.add(bus, "gate", [&g](const message&) { g.hold(); }, dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "gate", [&g](const message&) { g.hold(); }, dispatch_options { .executor_ = msgbus::ROUTER });
     recorder received;
-    const auto id = armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    const auto id = armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
 
     EXPECT_EQ(bus.publish_async("gate", std::any { 1 }), publish_status::ACCEPTED);
     g.wait_entered();
@@ -1231,7 +1240,7 @@ TEST(msgbus_test, release_routes_every_message_accepted_before_it) {
     msgbus bus;
     registrations armed;
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
 
     for (int i = 0; i < 32; ++i) { EXPECT_EQ(bus.publish_async("a/b", std::any { i }), publish_status::ACCEPTED); }
 
@@ -1253,7 +1262,7 @@ TEST(msgbus_test, release_waits_for_a_delivery_already_handed_to_another_executo
             g.hold();
             ran = true;
         },
-        dispatch_options { 7 }
+        dispatch_options { .executor_ = 7 }
     );
 
     EXPECT_EQ(bus.publish_async("a/b", std::any { 1 }), publish_status::ACCEPTED);
@@ -1278,7 +1287,7 @@ TEST(msgbus_test, the_destructor_after_a_release_routes_nothing_a_second_time) {
     {
         msgbus bus;
         registrations armed;
-        armed.add(bus, "a/b", [&ran](const message&) { ++ran; }, dispatch_options { msgbus::ROUTER });
+        armed.add(bus, "a/b", [&ran](const message&) { ++ran; }, dispatch_options { .executor_ = msgbus::ROUTER });
         for (int i = 0; i < 16; ++i) { EXPECT_EQ(bus.publish_async("a/b", std::any { i }), publish_status::ACCEPTED); }
         bus.release();
     }
@@ -1321,7 +1330,7 @@ TEST(msgbus_test, concurrent_asynchronous_publishers_are_all_routed) {
     msgbus bus;
     registrations armed;
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
     constexpr int THREADS = 4;
     constexpr int PER_THREAD = 250;
 
@@ -1376,7 +1385,7 @@ TEST(msgbus_test, a_publisher_racing_release_is_either_accepted_or_rejected) {
     msgbus bus;
     registrations armed;
     recorder received;
-    armed.add(bus, "a/b", received.callback(), dispatch_options { msgbus::ROUTER });
+    armed.add(bus, "a/b", received.callback(), dispatch_options { .executor_ = msgbus::ROUTER });
     constexpr int ROUNDS = 400;
     std::atomic<int> accepted { 0 };
     std::atomic<int> rejected { 0 };

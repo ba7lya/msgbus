@@ -9,9 +9,9 @@
 ///
 // SPDX-License-Identifier: MIT
 
-#include <any>
 #include <chrono>
-#include <cstddef>
+#include <exception>
+#include <expected>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
@@ -21,9 +21,9 @@
 #include <vector>
 
 #include "common.hxx"
-#include "dispatcher.hxx"
 #include "error.hxx"
 #include "handler.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
 #include "subscriber.hxx"
 #include "subscription.hxx"
@@ -44,20 +44,24 @@ public:
         // The bus's own contract, kept here so the subscriber is tested against a bus that behaves
         // like the real one.
         if (!callback) { throw std::invalid_argument("the handler must not be empty"); }
-        if (reject) { return std::unexpected(error::make(error_code::EMPTY_LEVEL, pattern)); }
+        if (reject_) { return std::unexpected(error::make(error_code::EMPTY_LEVEL, pattern)); }
 
-        const auto id = next_id++;
-        seen.push_back(registration { std::string(pattern), options, static_cast<bool>(on_error) });
-        live.push_back(id);
+        const auto id = next_id_++;
+        seen_.push_back(
+            registration { .pattern_ = std::string(pattern),
+                           .options_ = options,
+                           .has_error_handler_ = static_cast<bool>(on_error) }
+        );
+        live_.push_back(id);
         return subscription(*this, id);
     }
 
     /// The handle the fake mints cancels through this override: it is the bus's own by-id form.
     bool unsubscribe(subscription_id id) override {
-        for (auto it = live.begin(); it != live.end(); ++it) {
+        for (auto it = live_.begin(); it != live_.end(); ++it) {
             if (*it == id) {
-                live.erase(it);
-                cancelled.push_back(id);
+                live_.erase(it);
+                cancelled_.push_back(id);
                 return true;
             }
         }
@@ -71,16 +75,16 @@ public:
     bool flush(std::chrono::milliseconds) override { return true; }
 
     struct registration {
-        std::string pattern;
-        dispatch_options options;
-        bool has_error_handler = false;
+        std::string pattern_;
+        dispatch_options options_;
+        bool has_error_handler_ = false;
     };
 
-    std::vector<registration> seen;
-    std::vector<subscription_id> live;
-    std::vector<subscription_id> cancelled;
-    subscription_id next_id = 1;
-    bool reject = false;
+    std::vector<registration> seen_;
+    std::vector<subscription_id> live_;
+    std::vector<subscription_id> cancelled_;
+    subscription_id next_id_ = 1;
+    bool reject_ = false;
 };
 
 /// @brief A handler that does nothing; these cases assert on the registration, not the message.
@@ -130,50 +134,50 @@ TEST(subscriber_test, subscribing_returns_the_id_the_bus_issued) {
 
 TEST(subscriber_test, the_construction_defaults_are_applied_to_every_registration) {
     registering_bus bus;
-    const dispatch_options options { 7, back_pressure::DROP_NEW };
-    subscriber listener(bus, options, [](const message&, std::exception_ptr) {});
+    const dispatch_options options { .executor_ = 7, .policy_ = back_pressure::DROP_NEW };
+    subscriber listener(bus, options, [](const message&, const std::exception_ptr&) {});
 
     ASSERT_TRUE(listener.subscribe("a", noop()).has_value());
 
-    ASSERT_EQ(bus.seen.size(), 1u);
-    EXPECT_EQ(bus.seen[0].options.executor_, 7u);
-    EXPECT_EQ(bus.seen[0].options.policy_, back_pressure::DROP_NEW);
-    EXPECT_TRUE(bus.seen[0].has_error_handler);
+    ASSERT_EQ(bus.seen_.size(), 1u);
+    EXPECT_EQ(bus.seen_[0].options_.executor_, 7u);
+    EXPECT_EQ(bus.seen_[0].options_.policy_, back_pressure::DROP_NEW);
+    EXPECT_TRUE(bus.seen_[0].has_error_handler_);
     EXPECT_EQ(listener.options().executor_, 7u);
 }
 
 TEST(subscriber_test, a_registration_can_override_the_construction_options) {
     registering_bus bus;
-    subscriber listener(bus, dispatch_options { 7, back_pressure::DROP_NEW });
+    subscriber listener(bus, dispatch_options { .executor_ = 7, .policy_ = back_pressure::DROP_NEW });
 
     ASSERT_TRUE(listener.subscribe("a", noop(), dispatch_options { 9, back_pressure::BLOCK }).has_value());
 
-    ASSERT_EQ(bus.seen.size(), 1u);
-    EXPECT_EQ(bus.seen[0].options.executor_, 9u);
-    EXPECT_EQ(bus.seen[0].options.policy_, back_pressure::BLOCK);
+    ASSERT_EQ(bus.seen_.size(), 1u);
+    EXPECT_EQ(bus.seen_[0].options_.executor_, 9u);
+    EXPECT_EQ(bus.seen_[0].options_.policy_, back_pressure::BLOCK);
 }
 
 TEST(subscriber_test, an_override_of_the_error_handler_is_passed_through) {
     registering_bus bus;
     subscriber listener(bus);
 
-    ASSERT_TRUE(listener.subscribe("a", noop(), {}, [](const message&, std::exception_ptr) {}).has_value());
+    ASSERT_TRUE(listener.subscribe("a", noop(), {}, [](const message&, const std::exception_ptr&) {}).has_value());
 
-    ASSERT_EQ(bus.seen.size(), 1u);
-    EXPECT_TRUE(bus.seen[0].has_error_handler);
+    ASSERT_EQ(bus.seen_.size(), 1u);
+    EXPECT_TRUE(bus.seen_[0].has_error_handler_);
 }
 
 TEST(subscriber_test, a_rejected_pattern_registers_nothing_and_is_reported) {
     registering_bus bus;
     subscriber listener(bus);
-    bus.reject = true;
+    bus.reject_ = true;
 
     const auto added = listener.subscribe("a//b", noop());
 
     ASSERT_FALSE(added.has_value());
     EXPECT_EQ(added.error().code_, error_code::EMPTY_LEVEL);
     EXPECT_EQ(listener.count(), 0u) << "a failed registration leaves no handle behind";
-    EXPECT_TRUE(bus.live.empty());
+    EXPECT_TRUE(bus.live_.empty());
 }
 
 // --- cancellation ------------------------------------------------------------------------------------
@@ -189,8 +193,8 @@ TEST(subscriber_test, cancelling_one_id_cancels_only_that_registration) {
     EXPECT_EQ(listener.count(), 1u);
     EXPECT_FALSE(listener.contains(first));
     EXPECT_TRUE(listener.contains(second));
-    ASSERT_EQ(bus.cancelled.size(), 1u);
-    EXPECT_EQ(bus.cancelled[0], first);
+    ASSERT_EQ(bus.cancelled_.size(), 1u);
+    EXPECT_EQ(bus.cancelled_[0], first);
 }
 
 TEST(subscriber_test, cancelling_is_idempotent) {
@@ -200,7 +204,7 @@ TEST(subscriber_test, cancelling_is_idempotent) {
 
     EXPECT_TRUE(listener.cancel(id));
     EXPECT_FALSE(listener.cancel(id)) << "the second cancel has nothing left to cancel";
-    EXPECT_EQ(bus.cancelled.size(), 1u);
+    EXPECT_EQ(bus.cancelled_.size(), 1u);
 }
 
 TEST(subscriber_test, an_id_this_subscriber_does_not_own_is_refused) {
@@ -213,7 +217,7 @@ TEST(subscriber_test, an_id_this_subscriber_does_not_own_is_refused) {
 
     EXPECT_FALSE(first.cancel(id));
     EXPECT_TRUE(second.contains(id));
-    EXPECT_TRUE(bus.cancelled.empty());
+    EXPECT_TRUE(bus.cancelled_.empty());
 }
 
 TEST(subscriber_test, destroying_the_subscriber_cancels_everything_it_holds) {
@@ -226,8 +230,8 @@ TEST(subscriber_test, destroying_the_subscriber_cancels_everything_it_holds) {
         ASSERT_TRUE(second.has_value());
     }
 
-    EXPECT_EQ(bus.cancelled.size(), 2u);
-    EXPECT_TRUE(bus.live.empty()) << "the bus's own handles were dropped with the subscriber's";
+    EXPECT_EQ(bus.cancelled_.size(), 2u);
+    EXPECT_TRUE(bus.live_.empty()) << "the bus's own handles were dropped with the subscriber's";
 }
 
 TEST(subscriber_test, cancelling_all_leaves_the_subscriber_empty_and_reusable) {
@@ -239,7 +243,7 @@ TEST(subscriber_test, cancelling_all_leaves_the_subscriber_empty_and_reusable) {
     listener.cancel_all();
 
     EXPECT_TRUE(listener.empty());
-    EXPECT_EQ(bus.cancelled.size(), 1u);
+    EXPECT_EQ(bus.cancelled_.size(), 1u);
     ASSERT_TRUE(listener.subscribe("b", noop()).has_value());
     EXPECT_EQ(listener.count(), 1u);
 }
@@ -251,10 +255,10 @@ TEST(subscriber_test, moving_hands_the_registrations_over_without_cancelling_the
     subscriber source(bus);
     const auto id = source.subscribe("a", noop()).value();
 
-    subscriber destination(std::move(source));
+    const subscriber destination(std::move(source));
 
     EXPECT_TRUE(source.empty()) << "the moved-from subscriber owns nothing"; // NOLINT(bugprone-use-after-move)
-    EXPECT_TRUE(bus.cancelled.empty()) << "a move is not a cancellation";
+    EXPECT_TRUE(bus.cancelled_.empty()) << "a move is not a cancellation";
     EXPECT_TRUE(destination.contains(id));
     EXPECT_EQ(destination.count(), 1u);
 }
@@ -268,8 +272,8 @@ TEST(subscriber_test, move_assignment_cancels_what_the_destination_held_first) {
 
     destination = std::move(source);
 
-    ASSERT_EQ(bus.cancelled.size(), 1u);
-    EXPECT_EQ(bus.cancelled[0], dropped) << "the destination's own registration was abandoned, not leaked";
+    ASSERT_EQ(bus.cancelled_.size(), 1u);
+    EXPECT_EQ(bus.cancelled_[0], dropped) << "the destination's own registration was abandoned, not leaked";
     EXPECT_TRUE(destination.contains(kept));
     EXPECT_FALSE(destination.contains(dropped));
 }

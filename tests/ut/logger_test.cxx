@@ -14,8 +14,9 @@
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <memory>
+#include <spdlog/common.h>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/ostream_sink.h>
-#include <spdlog/spdlog.h>
 #include <sstream>
 #include <string>
 
@@ -48,7 +49,7 @@ TEST(logger_test, an_injected_logger_receives_the_trace) {
     const auto line = captured.str();
     EXPECT_NE(line.find("SUB"), std::string::npos);
     EXPECT_NE(line.find("site/line1/device7"), std::string::npos);
-    EXPECT_NE(line.find("7"), std::string::npos);
+    EXPECT_NE(line.find('7'), std::string::npos);
     EXPECT_NE(line.find("device-1"), std::string::npos);
 }
 

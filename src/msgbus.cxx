@@ -16,18 +16,17 @@
 
 #include "msgbus.hxx"
 
-#include <any>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "common.hxx"
 #include "dispatcher.hxx"
@@ -81,11 +80,10 @@ public:
     )
         : bus_(bus)
         , router_(make_matcher(type))
-        , dispatcher_()
         , on_exception_(std::move(on_exception))
         , policy_(policy)
-        , worker_(std::make_shared<executor>(queue_capacity, [this](std::exception_ptr failure) {
-            report(std::move(failure));
+        , worker_(std::make_shared<executor>(queue_capacity, [this](const std::exception_ptr& failure) {
+            report(failure);
         })) {
         const auto registered = dispatcher_.add(msgbus::ROUTER, worker_);
         // Nothing else has run yet, so the only way this fails is a bug in the class itself.
@@ -146,7 +144,7 @@ public:
         // to be unwound because the submit was refused.
         const auto outcome = worker_->submit_deferred(
             [this, msg = std::move(msg)]() -> work_item {
-                const auto shared = std::make_shared<const message>(std::move(msg));
+                const auto shared = std::make_shared<const message>(msg);
                 return [this, shared] { deliver_now(shared); };
             },
             policy_
@@ -179,7 +177,7 @@ public:
     /// @brief Registers an executor of the bus's own making under `id`.
     [[nodiscard]]
     bool add_executor(executor_id id, std::size_t capacity = UNBOUNDED) {
-        return dispatcher_.add(id, capacity, [this](std::exception_ptr failure) { report(std::move(failure)); });
+        return dispatcher_.add(id, capacity, [this](const std::exception_ptr& failure) { report(failure); });
     }
 
     /// @brief Stops and forgets the executor registered under `id`.
@@ -270,8 +268,8 @@ private:
         const auto routes = router_.resolve(parsed->levels());
         // The dispatcher's own error handler is this bus's channel: by the time it is called, every
         // remaining caller has returned.
-        const auto failure = dispatcher_.dispatch(routes, msg, [this](const message&, std::exception_ptr cause) {
-            report(std::move(cause));
+        const auto failure = dispatcher_.dispatch(routes, msg, [this](const message&, const std::exception_ptr& cause) {
+            report(cause);
         });
         if (failure) { std::rethrow_exception(failure); }
         static_cast<void>(routed_.fetch_add(1, std::memory_order_relaxed));
@@ -280,10 +278,10 @@ private:
     /// @brief Hands a failure to the configured sink, if there is one, without ever throwing.
     /// @details The sink is user code called from a worker, so it is isolated the same way a handler is: a
     /// throwing sink would otherwise unwind into a thread function and terminate the process.
-    void report(std::exception_ptr failure) noexcept {
+    void report(const std::exception_ptr& failure) noexcept {
         if (!on_exception_) { return; }
         try {
-            on_exception_(std::move(failure));
+            on_exception_(failure);
         }
         catch (...) { // NOLINT(bugprone-empty-catch): nothing above the sink to report it
             // Nowhere above this to report it; dropping it keeps the worker alive.

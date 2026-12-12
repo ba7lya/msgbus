@@ -14,7 +14,6 @@
 #include <tuple>
 #include <utility>
 
-#include "common.hxx"
 #include "error.hxx"
 
 namespace ba7lya::msgbus {

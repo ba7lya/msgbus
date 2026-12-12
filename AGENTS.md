@@ -64,6 +64,6 @@ ctest --preset win-msvc-2026-x64-test -C Debug
 - `ci.yml`: Windows MSVC 2022/2026, Linux GCC 14-16 and Clang 21-23, Debug and Release in every entry,
   sanitizers on the newest compiler of each family; the plain GCC Debug entry also installs the package,
   builds and runs the consumer, and compiles every public header on its own.
-- clang-tidy reports every group but fails on `bugprone`, `cert` or `concurrency`; the style groups stay
-  report-only until their baseline is worked down.
+- clang-tidy's baseline is empty: every check the configuration enables is at zero, and CI fails the job
+  on any warning. A deliberate exception gets a `NOLINT` with the reason, not a silent disable.
 - `nightly.yml` rebuilds against vcpkg's default branch; it deliberately does not use `VCPKG_COMMIT`.

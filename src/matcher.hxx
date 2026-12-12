@@ -40,6 +40,11 @@ using subscription_set = std::unordered_set<subscription_id>;
 ///
 class matcher {
 public:
+    matcher() = default;
+    matcher(const matcher&) = delete;
+    matcher& operator=(const matcher&) = delete;
+    matcher(matcher&&) = delete;
+    matcher& operator=(matcher&&) = delete;
     /// @brief Virtual so that a matcher is safe to destroy through a `matcher&`.
     virtual ~matcher() = default;
 

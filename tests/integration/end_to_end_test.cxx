@@ -25,6 +25,7 @@
 
 #include "adapter.hxx"
 #include "common.hxx"
+#include "message.hxx"
 #include "msgbus.hxx"
 #include "subscriber.hxx"
 
@@ -44,12 +45,12 @@ TEST(integration, a_component_hears_its_own_publish_on_the_executor_it_named) {
         "plant/+/temperature",
         [&heard, &guard, &seen_source](const message& msg) {
             {
-                const std::lock_guard lock(guard);
+                const std::scoped_lock lock(guard);
                 seen_source = msg.meta_.source_;
             }
             heard.fetch_add(1, std::memory_order_relaxed);
         },
-        dispatch_options { 7 }
+        dispatch_options { .executor_ = 7 }
     );
     ASSERT_TRUE(subscribed.has_value()) << subscribed.error().text_;
 
@@ -58,7 +59,7 @@ TEST(integration, a_component_hears_its_own_publish_on_the_executor_it_named) {
 
     EXPECT_EQ(heard.load(std::memory_order_relaxed), 1);
     {
-        const std::lock_guard lock(guard);
+        const std::scoped_lock lock(guard);
         EXPECT_EQ(seen_source, "line-1") << "the adapter's own source is what the message carries";
     }
     EXPECT_EQ(component.sent(), 1u);
@@ -90,7 +91,7 @@ TEST(integration, prefix_mode_hears_its_own_path_and_everything_below_it) {
     std::vector<std::string> heard;
     std::mutex guard;
     const auto subscribed = bus.subscribe("plant", [&heard, &guard](const message& msg) {
-        const std::lock_guard lock(guard);
+        const std::scoped_lock lock(guard);
         heard.push_back(msg.topic_);
     });
     ASSERT_TRUE(subscribed.has_value()) << subscribed.error().text_;
@@ -99,7 +100,7 @@ TEST(integration, prefix_mode_hears_its_own_path_and_everything_below_it) {
     bus.publish_sync("plant", std::any { std::uint64_t { 22 } });
     bus.publish_sync("plantx", std::any { std::uint64_t { 23 } });
 
-    const std::lock_guard lock(guard);
+    const std::scoped_lock lock(guard);
     EXPECT_EQ(heard, (std::vector<std::string> { "plant/line1/temperature", "plant" }))
         << "a prefix matches its own path and below it, never a sibling that merely shares a spelling";
     EXPECT_FALSE(bus.subscribe("plant/+", [](const message&) {})) << "PREFIX accepts no wildcard";
@@ -111,7 +112,7 @@ TEST(integration, a_handler_failure_lands_in_the_subscriptions_error_handler) {
 
     const auto subscribed = bus.subscribe(
         "plant/#", [](const message&) { throw std::runtime_error("boom"); }, dispatch_options {},
-        [&reported](const message&, std::exception_ptr cause) {
+        [&reported](const message&, const std::exception_ptr& cause) {
             reported.store(cause != nullptr, std::memory_order_relaxed);
         }
     );

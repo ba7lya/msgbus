@@ -12,6 +12,8 @@
 /// @copyright Copyright (c) 2026 BA7LYA
 ///
 
+#include "subscription.hxx"
+
 #include "msgbus.hxx"
 
 namespace ba7lya::msgbus {
